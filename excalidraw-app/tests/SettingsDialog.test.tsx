@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import {
+  getNavigationShortcut,
+  resetNavigationShortcutCache,
+} from "../notes/navigationShortcuts";
+import {
   getSearchShortcut,
+  isRecordingShortcut,
   resetSearchShortcutCache,
 } from "../notes/searchShortcut";
 import { SettingsDialog } from "../notes/SettingsDialog";
@@ -29,6 +34,7 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   resetSearchShortcutCache();
+  resetNavigationShortcutCache();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -249,5 +255,95 @@ describe("SettingsDialog: the search shortcut", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Atalho restaurado: Ctrl+O.",
     );
+  });
+});
+
+describe("SettingsDialog: going back and forward", () => {
+  const recorder = (name: "voltar" | "avançar") =>
+    screen.getByRole("button", {
+      name: new RegExp(`^(Atalho|Pressione o novo atalho) de ${name}`),
+    });
+  const sideButton = (button: 3 | 4) => {
+    fireEvent.mouseDown(window, { button });
+    fireEvent.mouseUp(window, { button });
+  };
+
+  it("uses the mouse's side buttons by default", () => {
+    renderDialog();
+    expect(recorder("voltar")).toHaveTextContent("Mouse: voltar");
+    expect(recorder("avançar")).toHaveTextContent("Mouse: avançar");
+    expect(
+      screen.getByRole("button", {
+        name: "Voltar ao padrão do atalho de voltar (Mouse: voltar)",
+      }),
+    ).toBeDisabled();
+  });
+
+  it("records keys instead", () => {
+    renderDialog();
+    fireEvent.click(recorder("voltar"));
+    expect(isRecordingShortcut()).toBe(true);
+    fireEvent.keyDown(recorder("voltar"), {
+      key: "ArrowLeft",
+      code: "ArrowLeft",
+      altKey: true,
+    });
+
+    expect(isRecordingShortcut()).toBe(false);
+    expect(recorder("voltar")).toHaveTextContent("Alt+←");
+    expect(getNavigationShortcut("back")).toMatchObject({
+      code: "ArrowLeft",
+      alt: true,
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho de voltar salvo: Alt+←. No editor, Alt+← era andar pelo fluxograma",
+    );
+  });
+
+  it("records a side button of the mouse, swapping them if needed", () => {
+    renderDialog();
+    fireEvent.click(recorder("voltar"));
+    sideButton(4);
+
+    expect(recorder("voltar")).toHaveTextContent("Mouse: avançar");
+    expect(recorder("avançar")).toHaveTextContent("Mouse: voltar");
+    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 4 });
+    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 3 });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho de voltar salvo: Mouse: avançar. Avançar ficou com Mouse: voltar.",
+    );
+
+    // back to the default swaps them back
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Voltar ao padrão do atalho de voltar (Mouse: voltar)",
+      }),
+    );
+    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
+    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho de voltar restaurado: Mouse: voltar.",
+    );
+  });
+
+  it("doesn't take the search shortcut, nor the mouse for the search", () => {
+    renderDialog();
+    fireEvent.click(recorder("avançar"));
+    fireEvent.keyDown(recorder("avançar"), {
+      key: "o",
+      code: "KeyO",
+      ctrlKey: true,
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Ctrl+O já é o atalho de abrir a busca",
+    );
+    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
+
+    fireEvent.click(screen.getByRole("button", { name: /Atalho da busca/ }));
+    sideButton(3);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Este atalho só pode ser do teclado.",
+    );
+    expect(getSearchShortcut()).toMatchObject({ code: "KeyO" });
   });
 });

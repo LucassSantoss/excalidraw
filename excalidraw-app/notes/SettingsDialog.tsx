@@ -2,12 +2,27 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 
 import { downloadIcon, uploadIcon } from "./icons";
+import {
+  checkNavigationShortcut,
+  describeConflict,
+  describeNavigationShortcut,
+  findShortcutConflict,
+  formatNavigationShortcut,
+  getDefaultNavigationShortcut,
+  isDefaultNavigationShortcut,
+  isMouseShortcut,
+  isSideMouseButton,
+  NAVIGATION_ACTIONS,
+  setNavigationShortcut,
+  useNavigationShortcut,
+} from "./navigationShortcuts";
 import { ApiError, databaseApi } from "./notesApi";
 import {
   checkShortcut,
   formatShortcut,
   getDefaultSearchShortcut,
   isDefaultSearchShortcut,
+  setRecordingShortcut,
   setSearchShortcut,
   SHORTCUT_RECORDER_ATTRIBUTE,
   shortcutFromEvent,
@@ -18,6 +33,10 @@ import "./SettingsDialog.scss";
 
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import type {
+  NavigationAction,
+  NavigationShortcut,
+} from "./navigationShortcuts";
 import type { DatabaseSummary } from "./notesApi";
 
 const pluralize = (count: number, singular: string, plural: string) =>
@@ -58,24 +77,112 @@ const saveBlob = (blob: Blob, fileName: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+type Message = { text: string; isError?: boolean };
+
+const StatusMessage = ({ message }: { message: Message | null }) =>
+  message && (
+    <p
+      role="status"
+      className={clsx("notes-settings__message", {
+        "notes-settings__message--error": message.isError,
+      })}
+    >
+      {message.text}
+    </p>
+  );
+
 /**
- * The shortcut opening the quick search: click, then press the new one (Esc
- * cancels). Saved at once, on this computer.
+ * Shows a shortcut; click, then press the new one (Esc cancels). With
+ * `acceptsMouse`, a side button of the mouse can be the shortcut too.
  */
-const SearchShortcutSection = () => {
-  const shortcut = useSearchShortcut();
+const ShortcutRecorder = ({
+  label,
+  idleLabel,
+  recordingLabel,
+  title,
+  placeholder,
+  acceptsMouse,
+  onRecord,
+  onMessage,
+}: {
+  /** the current shortcut */
+  label: string;
+  /** for screen readers, while showing the shortcut */
+  idleLabel: string;
+  /** for screen readers, while recording */
+  recordingLabel: string;
+  title: string;
+  placeholder: string;
+  acceptsMouse: boolean;
+  onRecord: (shortcut: NavigationShortcut) => void;
+  onMessage: (message: Message | null) => void;
+}) => {
   const [isRecording, setIsRecording] = useState(false);
   // the modifiers held while recording, shown until a key completes them
   const [pressed, setPressed] = useState("");
-  const [message, setMessage] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
 
   const stopRecording = () => {
     setIsRecording(false);
     setPressed("");
   };
+
+  // the app's shortcuts (and the mouse going back) wait meanwhile
+  useEffect(() => {
+    if (!isRecording) {
+      return;
+    }
+    setRecordingShortcut(true);
+    return () => setRecordingShortcut(false);
+  }, [isRecording]);
+
+  // the mouse's side buttons, wherever the mouse is
+  const onRecordRef = useRef(onRecord);
+  onRecordRef.current = onRecord;
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
+  useEffect(() => {
+    if (!isRecording) {
+      return;
+    }
+    const onMouse = (event: MouseEvent) => {
+      if (!isSideMouseButton(event.button)) {
+        return;
+      }
+      event.stopPropagation();
+      if (!event.type.startsWith("pointer")) {
+        // not on the pointer events: that would stop `mouseup`
+        event.preventDefault();
+      }
+      if (event.type !== "mouseup") {
+        return;
+      }
+      if (acceptsMouse) {
+        setIsRecording(false);
+        setPressed("");
+        onRecordRef.current({ mouseButton: event.button });
+      } else {
+        onMessageRef.current({
+          text: "Este atalho só pode ser do teclado.",
+          isError: true,
+        });
+      }
+    };
+    const types = [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "auxclick",
+    ] as const;
+    for (const type of types) {
+      window.addEventListener(type, onMouse, { capture: true });
+    }
+    return () => {
+      for (const type of types) {
+        window.removeEventListener(type, onMouse, { capture: true });
+      }
+    };
+  }, [isRecording, acceptsMouse]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!isRecording) {
@@ -96,8 +203,10 @@ const SearchShortcutSection = () => {
     }
     const recorded = shortcutFromEvent(native);
     if (!recorded) {
-      setMessage({
-        text: "Use uma letra, um número, um símbolo ou uma tecla F.",
+      onMessage({
+        text: acceptsMouse
+          ? "Use um botão lateral do mouse, ou uma letra, um número, um símbolo, uma seta ← → ou uma tecla F."
+          : "Use uma letra, um número, um símbolo, uma seta ← → ou uma tecla F.",
         isError: true,
       });
       return;
@@ -106,11 +215,75 @@ const SearchShortcutSection = () => {
       setPressed(formatShortcut(recorded));
       return;
     }
-    const newShortcut = { ...recorded, code: recorded.code };
-    const check = checkShortcut(newShortcut);
     stopRecording();
+    onRecord({ ...recorded, code: recorded.code });
+  };
+
+  return (
+    <button
+      type="button"
+      className={clsx("notes-settings__shortcut", {
+        "notes-settings__shortcut--recording": isRecording,
+      })}
+      {...{ [SHORTCUT_RECORDER_ATTRIBUTE]: "" }}
+      aria-label={isRecording ? recordingLabel : idleLabel}
+      title={isRecording ? "Esc cancela" : title}
+      onClick={() => {
+        if (isRecording) {
+          stopRecording();
+        } else {
+          onMessage(null);
+          setIsRecording(true);
+        }
+      }}
+      onKeyDown={onKeyDown}
+      onBlur={stopRecording}
+    >
+      {isRecording ? (
+        <span>{pressed ? <kbd>{pressed}</kbd> : placeholder}</span>
+      ) : (
+        <>
+          <kbd>{label}</kbd>
+          <span>Alterar</span>
+        </>
+      )}
+    </button>
+  );
+};
+
+/** the shortcut sections share one message, shown in the one it's about */
+type SectionMessage = Message & { section: "search" | "navigation" };
+
+type SectionProps = {
+  message: SectionMessage | null;
+  onMessage: (message: SectionMessage | null) => void;
+};
+
+/** the shortcut opening the quick search. Saved at once, on this computer */
+const SearchShortcutSection = ({
+  message: sectionMessage,
+  onMessage,
+}: SectionProps) => {
+  const shortcut = useSearchShortcut();
+  const message = sectionMessage?.section === "search" ? sectionMessage : null;
+  const setMessage = (message: Message | null) =>
+    onMessage(message && { ...message, section: "search" });
+
+  const onRecord = (newShortcut: NavigationShortcut) => {
+    if (isMouseShortcut(newShortcut)) {
+      return;
+    }
+    const check = checkShortcut(newShortcut);
     if (!check.valid) {
       setMessage({ text: check.error, isError: true });
+      return;
+    }
+    const conflict = findShortcutConflict(newShortcut, "search");
+    if (conflict) {
+      setMessage({
+        text: describeConflict(newShortcut, conflict),
+        isError: true,
+      });
       return;
     }
     setSearchShortcut(
@@ -123,7 +296,8 @@ const SearchShortcutSection = () => {
     });
   };
 
-  const defaultLabel = formatShortcut(getDefaultSearchShortcut());
+  const defaultShortcut = getDefaultSearchShortcut();
+  const defaultLabel = formatShortcut(defaultShortcut);
 
   return (
     <section className="notes-settings__section">
@@ -132,47 +306,29 @@ const SearchShortcutSection = () => {
         Abre a busca em todas as notas, da galeria ou de dentro de uma nota.
       </p>
       <div className="notes-settings__buttons">
+        <ShortcutRecorder
+          label={formatShortcut(shortcut)}
+          idleLabel={`Atalho da busca: ${formatShortcut(
+            shortcut,
+          )}. Clique para alterar`}
+          recordingLabel="Pressione o novo atalho da busca (Esc cancela)"
+          title="Clique e pressione o novo atalho"
+          placeholder="Pressione o atalho…"
+          acceptsMouse={false}
+          onRecord={onRecord}
+          onMessage={setMessage}
+        />
         <button
           type="button"
-          className={clsx("notes-settings__shortcut", {
-            "notes-settings__shortcut--recording": isRecording,
-          })}
-          {...{ [SHORTCUT_RECORDER_ATTRIBUTE]: "" }}
-          aria-label={
-            isRecording
-              ? "Pressione o novo atalho da busca (Esc cancela)"
-              : `Atalho da busca: ${formatShortcut(
-                  shortcut,
-                )}. Clique para alterar`
-          }
-          title={
-            isRecording ? "Esc cancela" : "Clique e pressione o novo atalho"
-          }
           onClick={() => {
-            if (isRecording) {
-              stopRecording();
-            } else {
-              setMessage(null);
-              setIsRecording(true);
+            const conflict = findShortcutConflict(defaultShortcut, "search");
+            if (conflict) {
+              setMessage({
+                text: describeConflict(defaultShortcut, conflict),
+                isError: true,
+              });
+              return;
             }
-          }}
-          onKeyDown={onKeyDown}
-          onBlur={stopRecording}
-        >
-          {isRecording ? (
-            <span>
-              {pressed ? <kbd>{pressed}</kbd> : "Pressione o atalho…"}
-            </span>
-          ) : (
-            <>
-              <kbd>{formatShortcut(shortcut)}</kbd>
-              <span>Alterar</span>
-            </>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
             setSearchShortcut(null);
             setMessage({ text: `Atalho restaurado: ${defaultLabel}.` });
           }}
@@ -181,16 +337,118 @@ const SearchShortcutSection = () => {
           Voltar ao padrão ({defaultLabel})
         </button>
       </div>
-      {message && (
-        <p
-          role="status"
-          className={clsx("notes-settings__message", {
-            "notes-settings__message--error": message.isError,
-          })}
-        >
-          {message.text}
-        </p>
-      )}
+      <StatusMessage message={message} />
+    </section>
+  );
+};
+
+const NAVIGATION_LABELS: Record<NavigationAction, string> = {
+  back: "Voltar",
+  forward: "Avançar",
+};
+
+/**
+ * Going back to the previous note and forward again: the mouse's side
+ * buttons by default, or other keys. Saved at once, on this computer.
+ */
+const NavigationShortcutsSection = ({
+  message: sectionMessage,
+  onMessage,
+}: SectionProps) => {
+  const shortcuts = {
+    back: useNavigationShortcut("back"),
+    forward: useNavigationShortcut("forward"),
+  };
+  const message =
+    sectionMessage?.section === "navigation" ? sectionMessage : null;
+  const setMessage = (message: Message | null) =>
+    onMessage(message && { ...message, section: "navigation" });
+
+  const save = (
+    action: NavigationAction,
+    newShortcut: NavigationShortcut,
+    isReset = false,
+  ) => {
+    const check = checkNavigationShortcut(action, newShortcut);
+    if (!check.valid) {
+      setMessage({ text: check.error, isError: true });
+      return;
+    }
+    const conflict = findShortcutConflict(newShortcut, action);
+    if (conflict === "search") {
+      setMessage({
+        text: describeConflict(newShortcut, conflict),
+        isError: true,
+      });
+      return;
+    }
+    let swapped = "";
+    if (conflict) {
+      // the other one takes this one's place: e.g. swapping the side buttons
+      const previous = shortcuts[action];
+      setNavigationShortcut(conflict, previous);
+      swapped = ` ${
+        NAVIGATION_LABELS[conflict]
+      } ficou com ${formatNavigationShortcut(previous)}.`;
+    }
+    setNavigationShortcut(action, newShortcut);
+    const label = formatNavigationShortcut(newShortcut);
+    setMessage({
+      text: `${
+        isReset
+          ? `Atalho de ${NAVIGATION_LABELS[action].toLowerCase()} restaurado`
+          : `Atalho de ${NAVIGATION_LABELS[action].toLowerCase()} salvo`
+      }: ${label}.${swapped}${
+        check.valid && check.warning ? ` ${check.warning}` : ""
+      }`,
+    });
+  };
+
+  return (
+    <section className="notes-settings__section">
+      <h3>Voltar e avançar entre notas</h3>
+      <p>
+        Volta para a nota (ou a tela) anterior e avança de novo, como num
+        navegador. Pode ser um botão lateral do mouse ou um atalho do teclado.
+      </p>
+      {NAVIGATION_ACTIONS.map((action) => {
+        const shortcut = shortcuts[action];
+        const name = NAVIGATION_LABELS[action].toLowerCase();
+        const defaultShortcut = getDefaultNavigationShortcut(action);
+        return (
+          <div
+            key={action}
+            className="notes-settings__buttons notes-settings__row"
+          >
+            <span className="notes-settings__row-label">
+              {NAVIGATION_LABELS[action]}
+            </span>
+            <ShortcutRecorder
+              label={formatNavigationShortcut(shortcut)}
+              idleLabel={`Atalho de ${name}: ${describeNavigationShortcut(
+                shortcut,
+              )}. Clique para alterar`}
+              recordingLabel={`Pressione o novo atalho de ${name}: um botão lateral do mouse ou um atalho do teclado (Esc cancela)`}
+              title="Clique e pressione um botão lateral do mouse ou um atalho do teclado"
+              placeholder="Pressione um botão ou atalho…"
+              acceptsMouse
+              onRecord={(newShortcut) => save(action, newShortcut)}
+              onMessage={setMessage}
+            />
+            <button
+              type="button"
+              aria-label={`Voltar ao padrão do atalho de ${name} (${formatNavigationShortcut(
+                defaultShortcut,
+              )})`}
+              onClick={() => save(action, defaultShortcut, true)}
+              disabled={isDefaultNavigationShortcut(action, shortcut)}
+            >
+              Voltar ao padrão
+            </button>
+          </div>
+        );
+      })}
+      <StatusMessage message={message} />
     </section>
   );
 };
@@ -224,10 +482,10 @@ export const SettingsDialog = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>({ type: "main" });
   const [busy, setBusy] = useState<"export" | "inspect" | null>(null);
-  const [message, setMessage] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [shortcutMessage, setShortcutMessage] = useState<SectionMessage | null>(
+    null,
+  );
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -303,7 +561,14 @@ export const SettingsDialog = ({
       {view.type === "main" && (
         <>
           <h2>Configurações</h2>
-          <SearchShortcutSection />
+          <SearchShortcutSection
+            message={shortcutMessage}
+            onMessage={setShortcutMessage}
+          />
+          <NavigationShortcutsSection
+            message={shortcutMessage}
+            onMessage={setShortcutMessage}
+          />
           <section className="notes-settings__section">
             <h3>Backup das notas</h3>
             <p>

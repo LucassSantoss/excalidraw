@@ -65,8 +65,18 @@
       height: 1rem;
     }
 
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--button-hover-bg);
+    }
+  }
+
+  // ← and →, icon only
+  .note-editor__history {
+    padding: 0 0.625rem;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
     }
   }
 }

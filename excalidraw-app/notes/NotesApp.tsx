@@ -7,12 +7,26 @@ import { useHandleAppTheme } from "../useHandleAppTheme";
 
 import "../index.scss";
 
+import {
+  getNavigationActionForKey,
+  getNavigationActionForMouseButton,
+  isSideMouseButton,
+} from "./navigationShortcuts";
 import { NoteEditor } from "./NoteEditor";
+import {
+  goBackOrForward,
+  goInNoteHistory,
+  initNoteHistory,
+  onNoteHistoryPopState,
+  pushNoteHistory,
+  replaceNoteHistory,
+} from "./noteHistory";
 import { noteLinkStore } from "./noteLinks";
 import { notesApi } from "./notesApi";
 import { NotesGallery } from "./NotesGallery";
 import { QuickSearch } from "./QuickSearch";
 import {
+  isRecordingShortcut,
   isSearchShortcutEvent,
   SHORTCUT_RECORDER_ATTRIBUTE,
 } from "./searchShortcut";
@@ -48,8 +62,102 @@ const navigate = (params: { note?: string | null; folder?: string | null }) => {
       url.searchParams.delete(key);
     }
   }
-  window.history.pushState(null, "", url);
+  pushNoteHistory(url);
   window.dispatchEvent(new PopStateEvent("popstate"));
+};
+
+/**
+ * Whether a note still exists, going back or forward to it: it may have been
+ * deleted since (here or in another window), so the notes are read again
+ */
+const noteExists = async (noteId: string) => {
+  try {
+    const notes = await notesApi.list();
+    noteLinkStore.setNotes(notes);
+    return notes.some((note) => note.id === noteId);
+  } catch {
+    // can't tell: the editor says if it can't open it
+    return true;
+  }
+};
+
+const isEditable = (target: EventTarget | null) => {
+  const element = target as HTMLElement | null;
+  return (
+    !!element &&
+    (element.isContentEditable ||
+      element.tagName === "TEXTAREA" ||
+      (element.tagName === "INPUT" &&
+        !["button", "checkbox", "radio", "submit"].includes(
+          (element as HTMLInputElement).type,
+        )))
+  );
+};
+
+/** a dialog (renaming, confirming, the settings…) waits for an answer */
+const isDialogOpen = () => !!document.querySelector("dialog[open]");
+
+/**
+ * The mouse's side buttons (or the keys chosen in the settings) go back and
+ * forward. Captured before the editor, which would otherwise take the side
+ * buttons for a click on the canvas.
+ */
+const useBackAndForwardShortcuts = () => {
+  useEffect(() => {
+    const onMouse = (event: MouseEvent) => {
+      if (isRecordingShortcut()) {
+        return;
+      }
+      if (!isSideMouseButton(event.button)) {
+        return;
+      }
+      if (!event.type.startsWith("pointer")) {
+        // the browser's own back/forward, even when the side buttons don't
+        // go back and forward anymore (other keys were chosen). Not on the
+        // pointer events: that would stop the mouse events, `mouseup` too
+        event.preventDefault();
+      }
+      const action = getNavigationActionForMouseButton(event.button);
+      if (!action) {
+        return;
+      }
+      // the editor's pointer handling
+      event.stopPropagation();
+      if (event.type === "mouseup" && !isDialogOpen()) {
+        goBackOrForward(action);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isRecordingShortcut() || isEditable(event.target) || isDialogOpen()) {
+        return;
+      }
+      const action = getNavigationActionForKey(event);
+      if (action) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat) {
+          goBackOrForward(action);
+        }
+      }
+    };
+    const mouseEvents = [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "auxclick",
+    ] as const;
+    for (const type of mouseEvents) {
+      window.addEventListener(type, onMouse, { capture: true });
+    }
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      for (const type of mouseEvents) {
+        window.removeEventListener(type, onMouse, { capture: true });
+      }
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, []);
 };
 
 // notes open within their folder, so closing them goes back to it
@@ -60,13 +168,46 @@ const openFolder = (folderId: string | null) =>
   navigate({ note: null, folder: folderId });
 
 export const NotesApp = () => {
-  const [{ noteId, folderId }, setRoute] = useState(getRouteFromURL);
+  const [{ noteId, folderId }, setRoute] = useState(() => {
+    initNoteHistory();
+    return getRouteFromURL();
+  });
+  // what the search starts with (`null`: closed)
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
 
   useEffect(() => {
-    const onPopState = () => setRoute(getRouteFromURL());
+    let latest = 0;
+    const onPopState = async () => {
+      const direction = onNoteHistoryPopState();
+      const route = getRouteFromURL();
+      const current = ++latest;
+      if (direction !== 0) {
+        // went back or forward: the search was about the previous place
+        setSearchQuery(null);
+        if (route.noteId && !(await noteExists(route.noteId))) {
+          if (current !== latest) {
+            return;
+          }
+          // the note was deleted since: skips it, or shows the gallery
+          if (!(await goInNoteHistory(direction))) {
+            const url = new URL(window.location.href);
+            url.search = "";
+            replaceNoteHistory(url);
+            setRoute({ noteId: null, folderId: null });
+          }
+          return;
+        }
+        if (current !== latest) {
+          return;
+        }
+      }
+      setRoute(route);
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  useBackAndForwardShortcuts();
 
   const openGallery = useCallback(() => navigate({ note: null }), []);
 
@@ -95,8 +236,6 @@ export const NotesApp = () => {
   // Cmd+O (macOS) / Ctrl+O, or the shortcut chosen in the settings: search
   // every note, from the gallery or a note. Captured before the editor, where
   // Cmd+O would open a file (and the chosen one may be an editor shortcut)
-  // what the search starts with (`null`: closed)
-  const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const openSearch = useCallback(
     (query?: unknown) => setSearchQuery(typeof query === "string" ? query : ""),
     [],
@@ -107,6 +246,7 @@ export const NotesApp = () => {
       if (
         isSearchShortcutEvent(event) &&
         // recording a new shortcut in the settings
+        !isRecordingShortcut() &&
         !(event.target as Element | null)?.closest?.(
           `[${SHORTCUT_RECORDER_ATTRIBUTE}]`,
         )

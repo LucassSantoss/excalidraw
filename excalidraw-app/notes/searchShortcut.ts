@@ -51,6 +51,9 @@ const KEY_LABELS: Record<string, string> = {
   Period: ".",
   Slash: "/",
   IntlBackslash: "§",
+  // e.g. ⌘← / ⌘→ to go back and forward between notes
+  ArrowLeft: "←",
+  ArrowRight: "→",
 };
 
 const FUNCTION_KEY = /^F([1-9]|1[0-2])$/;
@@ -275,6 +278,12 @@ const getEditorShortcuts = (isMac: boolean): ShortcutRule[] => {
     plain("KeyR", "modo de visualização", { alt: true }),
     plain("KeyD", "tema escuro", { alt: true, shift: true }),
     plain("KeyC", "copiar como PNG", { alt: true, shift: true }),
+    c("ArrowLeft", "criar um fluxograma à esquerda"),
+    c("ArrowRight", "criar um fluxograma à direita"),
+    c("ArrowLeft", "alinhar à esquerda", { shift: true }),
+    c("ArrowRight", "alinhar à direita", { shift: true }),
+    plain("ArrowLeft", "andar pelo fluxograma", { alt: true }),
+    plain("ArrowRight", "andar pelo fluxograma", { alt: true }),
   ];
 };
 
@@ -282,9 +291,14 @@ export type ShortcutCheck =
   | { valid: true; warning?: string }
   | { valid: false; error: string };
 
+/**
+ * Whether the shortcut can be used for one of the app's actions: `action`
+ * says what it does then, e.g. "abre a busca de notas".
+ */
 export const checkShortcut = (
   shortcut: Shortcut,
   isMac = isDarwin,
+  action = "abre a busca de notas",
 ): ShortcutCheck => {
   const label = formatShortcut(shortcut, isMac);
   const hasModifier = shortcut.meta || shortcut.ctrl || shortcut.alt;
@@ -311,7 +325,7 @@ export const checkShortcut = (
   if (editor) {
     return {
       valid: true,
-      warning: `No editor, ${label} era ${editor.label}: agora ele abre a busca de notas.`,
+      warning: `No editor, ${label} era ${editor.label}: agora ele ${action}.`,
     };
   }
   return { valid: true };
@@ -320,7 +334,7 @@ export const checkShortcut = (
 // ----------------------------------------------------------------------------
 // storage
 
-const isShortcut = (value: unknown): value is Shortcut => {
+export const isShortcut = (value: unknown): value is Shortcut => {
   const shortcut = value as Shortcut;
   return (
     !!shortcut &&
@@ -332,62 +346,96 @@ const isShortcut = (value: unknown): value is Shortcut => {
   );
 };
 
-const readStoredShortcut = (): Shortcut => {
-  try {
-    const stored = window.localStorage.getItem(SEARCH_SHORTCUT_STORAGE_KEY);
-    if (stored) {
-      const shortcut = JSON.parse(stored);
-      if (isShortcut(shortcut) && checkShortcut(shortcut).valid) {
-        return shortcut;
+/**
+ * A setting kept in localStorage (per computer), with a default, shared by
+ * every component using it and kept in sync with the app's other windows.
+ */
+export const createStoredSetting = <T>({
+  key,
+  getDefault,
+  parse,
+}: {
+  key: string;
+  getDefault: () => T;
+  /** the stored value, `null` if it's broken or can't be used anymore */
+  parse: (value: unknown) => T | null;
+}) => {
+  let current: T | null = null;
+  const listeners = new Set<() => void>();
+
+  const read = (): T => {
+    try {
+      const stored = window.localStorage.getItem(key);
+      if (stored) {
+        const value = parse(JSON.parse(stored));
+        if (value !== null) {
+          return value;
+        }
       }
+    } catch {
+      // no storage (private mode) or a broken value: the default
     }
-  } catch {
-    // no storage (private mode) or a broken value: the default
-  }
-  return getDefaultSearchShortcut();
+    return getDefault();
+  };
+
+  const get = () => (current ??= read());
+
+  /** saves the value (`null` restores the default) */
+  const set = (value: T | null) => {
+    try {
+      if (value !== null) {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // kept for this session only
+    }
+    current = value ?? getDefault();
+    listeners.forEach((listener) => listener());
+  };
+
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    // changed in another window of the app
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) {
+        current = null;
+        listener();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      listeners.delete(listener);
+      window.removeEventListener("storage", onStorage);
+    };
+  };
+
+  return {
+    get,
+    set,
+    subscribe,
+    /** for tests */
+    reset: () => {
+      current = null;
+    },
+  };
 };
 
-let current: Shortcut | null = null;
-const listeners = new Set<() => void>();
+const searchShortcutSetting = createStoredSetting<Shortcut>({
+  key: SEARCH_SHORTCUT_STORAGE_KEY,
+  getDefault: () => getDefaultSearchShortcut(),
+  parse: (value) =>
+    isShortcut(value) && checkShortcut(value).valid ? value : null,
+});
 
-export const getSearchShortcut = () => (current ??= readStoredShortcut());
+export const getSearchShortcut = searchShortcutSetting.get;
 
 /** saves the shortcut (`null` restores the default) */
-export const setSearchShortcut = (shortcut: Shortcut | null) => {
-  try {
-    if (shortcut) {
-      window.localStorage.setItem(
-        SEARCH_SHORTCUT_STORAGE_KEY,
-        JSON.stringify(shortcut),
-      );
-    } else {
-      window.localStorage.removeItem(SEARCH_SHORTCUT_STORAGE_KEY);
-    }
-  } catch {
-    // kept for this session only
-  }
-  current = shortcut ?? getDefaultSearchShortcut();
-  listeners.forEach((listener) => listener());
-};
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  // changed in another window of the app
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === SEARCH_SHORTCUT_STORAGE_KEY || event.key === null) {
-      current = null;
-      listener();
-    }
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-};
+export const setSearchShortcut = searchShortcutSetting.set;
 
 export const useSearchShortcut = () =>
-  useSyncExternalStore(subscribe, getSearchShortcut);
+  useSyncExternalStore(searchShortcutSetting.subscribe, getSearchShortcut);
 
 export const isDefaultSearchShortcut = (shortcut: Shortcut) =>
   isSameShortcut(shortcut, getDefaultSearchShortcut());
@@ -398,7 +446,13 @@ export const isSearchShortcutEvent = (event: KeyboardEvent) =>
 /** set on the shortcut recorder: the search shortcut doesn't fire inside it */
 export const SHORTCUT_RECORDER_ATTRIBUTE = "data-shortcut-recorder";
 
-/** for tests */
-export const resetSearchShortcutCache = () => {
-  current = null;
+// a shortcut is being recorded in the settings: the app's shortcuts (and the
+// mouse buttons going back and forward) don't do anything meanwhile
+let isRecording = false;
+export const setRecordingShortcut = (recording: boolean) => {
+  isRecording = recording;
 };
+export const isRecordingShortcut = () => isRecording;
+
+/** for tests */
+export const resetSearchShortcutCache = searchShortcutSetting.reset;

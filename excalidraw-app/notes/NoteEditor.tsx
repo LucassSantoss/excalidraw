@@ -26,6 +26,7 @@ import { LanguageList } from "../app-language/LanguageList";
 import { useAppLangCode } from "../app-language/language-state";
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
+import { HistoryButtons } from "./HistoryButtons";
 import {
   IndexedDBLibraryMigrationAdapter,
   SQLiteLibraryAdapter,
@@ -745,6 +746,7 @@ export const NoteEditor = ({
             >
               {isMobile ? "" : SAVE_STATUS_LABELS[saver.status]}
             </span>
+            <HistoryButtons className="note-editor__back note-editor__history" />
             <button
               type="button"
               className="note-editor__back"

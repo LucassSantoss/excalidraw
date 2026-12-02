@@ -185,6 +185,25 @@
     }
   }
 
+  // ← and →, icon only
+  &__history {
+    display: flex;
+    gap: 0.25rem;
+
+    .notes-gallery__secondary {
+      width: 2.5rem;
+      padding: 0;
+      justify-content: center;
+
+      &:disabled {
+        opacity: 0.4;
+        cursor: default;
+        border-color: var(--notes-border);
+        color: inherit;
+      }
+    }
+  }
+
   // icon only
   &__settings {
     width: 2.5rem;
