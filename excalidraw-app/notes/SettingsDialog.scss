@@ -9,6 +9,12 @@
   &__section {
     padding-top: 0.25rem;
 
+    & + & {
+      margin-top: 1.25rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--notes-border);
+    }
+
     h3 {
       margin: 0 0 0.5rem;
       font-size: 0.8rem;
@@ -48,6 +54,33 @@
       &:disabled {
         opacity: 0.6;
         cursor: progress;
+      }
+    }
+  }
+
+  // the shortcut recorder: shows the shortcut, then the keys being pressed
+  &__buttons &__shortcut {
+    min-width: 9rem;
+    justify-content: center;
+
+    kbd {
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    span {
+      font-weight: 500;
+      color: var(--notes-text-muted);
+    }
+
+    &--recording {
+      border-color: var(--notes-primary);
+      box-shadow: 0 0 0 2px var(--notes-primary);
+      color: var(--notes-primary);
+
+      span {
+        color: inherit;
       }
     }
   }

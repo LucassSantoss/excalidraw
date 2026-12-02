@@ -32,7 +32,7 @@ import {
 } from "./libraryAdapters";
 import { colorDefaultsApi, isConflictError, notesApi } from "./notesApi";
 
-import { QUICK_SEARCH_SHORTCUT } from "./QuickSearch";
+import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 import { renderThumbnail } from "./thumbnail";
 
 import "./NoteEditor.scss";
@@ -416,6 +416,7 @@ export const NoteEditor = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const saver = useNoteSaver(noteId);
   const colorDefaults = useColorTopPicksDefaults();
+  const searchShortcut = useSearchShortcut();
 
   useHandleLibrary({
     excalidrawAPI,
@@ -699,7 +700,7 @@ export const NoteEditor = ({
               type="button"
               className="note-editor__back"
               onClick={onOpenSearch}
-              title={`Buscar notas (${QUICK_SEARCH_SHORTCUT})`}
+              title={`Buscar notas (${formatShortcut(searchShortcut)})`}
               aria-label="Buscar notas"
             >
               {searchIcon}

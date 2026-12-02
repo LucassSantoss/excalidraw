@@ -1,5 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
+import {
+  getSearchShortcut,
+  resetSearchShortcutCache,
+} from "../notes/searchShortcut";
 import { SettingsDialog } from "../notes/SettingsDialog";
 
 /**
@@ -23,6 +27,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  localStorage.clear();
+  resetSearchShortcutCache();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -148,5 +154,100 @@ describe("SettingsDialog", () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onImported).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsDialog: the search shortcut", () => {
+  const recorder = () =>
+    screen.getByRole("button", { name: /Atalho da busca|Pressione/ });
+
+  it("shows the current shortcut (Ctrl+O by default, outside macOS)", () => {
+    renderDialog();
+    expect(recorder()).toHaveTextContent("Ctrl+O");
+    expect(
+      screen.getByRole("button", { name: "Voltar ao padrão (Ctrl+O)" }),
+    ).toBeDisabled();
+  });
+
+  it("records a new shortcut from the keys pressed", () => {
+    renderDialog();
+    fireEvent.click(recorder());
+    expect(recorder()).toHaveTextContent("Pressione o atalho…");
+
+    // the modifier first, shown while held
+    fireEvent.keyDown(recorder(), {
+      key: "Control",
+      code: "ControlLeft",
+      ctrlKey: true,
+    });
+    expect(recorder()).toHaveTextContent("Ctrl");
+    fireEvent.keyDown(recorder(), { key: "p", code: "KeyP", ctrlKey: true });
+
+    expect(recorder()).toHaveTextContent("Ctrl+P");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho salvo: Ctrl+P.",
+    );
+    expect(getSearchShortcut()).toMatchObject({ code: "KeyP", ctrl: true });
+    expect(
+      screen.getByRole("button", { name: "Voltar ao padrão (Ctrl+O)" }),
+    ).toBeEnabled();
+  });
+
+  it("warns when taking an editor shortcut over", () => {
+    renderDialog();
+    fireEvent.click(recorder());
+    fireEvent.keyDown(recorder(), { key: "f", code: "KeyF", ctrlKey: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho salvo: Ctrl+F. No editor, Ctrl+F era buscar no desenho",
+    );
+    expect(getSearchShortcut()).toMatchObject({ code: "KeyF" });
+  });
+
+  it("refuses a reserved shortcut or a key alone, keeping the current one", () => {
+    renderDialog();
+    fireEvent.click(recorder());
+    fireEvent.keyDown(recorder(), { key: "w", code: "KeyW", ctrlKey: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Ctrl+W já é usado para fechar a janela",
+    );
+    expect(recorder()).toHaveTextContent("Ctrl+O");
+
+    fireEvent.click(recorder());
+    fireEvent.keyDown(recorder(), { key: "p", code: "KeyP" });
+    expect(screen.getByRole("status")).toHaveTextContent("para não atrapalhar");
+    expect(getSearchShortcut()).toMatchObject({ code: "KeyO" });
+  });
+
+  it("cancels with Escape, without closing the dialog", () => {
+    const { onClose } = renderDialog();
+    fireEvent.click(recorder());
+    const escape = fireEvent.keyDown(recorder(), {
+      key: "Escape",
+      code: "Escape",
+    });
+
+    // the default (the dialog's cancel) is prevented
+    expect(escape).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(recorder()).toHaveTextContent("Ctrl+O");
+    expect(getSearchShortcut()).toMatchObject({ code: "KeyO" });
+  });
+
+  it("goes back to the default", () => {
+    renderDialog();
+    fireEvent.click(recorder());
+    fireEvent.keyDown(recorder(), { key: "k", code: "KeyK", altKey: true });
+    expect(recorder()).toHaveTextContent("Alt+K");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Voltar ao padrão (Ctrl+O)" }),
+    );
+
+    expect(recorder()).toHaveTextContent("Ctrl+O");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho restaurado: Ctrl+O.",
+    );
   });
 });

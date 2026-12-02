@@ -23,7 +23,7 @@ import {
 import { foldersApi, notesApi } from "./notesApi";
 import { usePromptDialog } from "./PromptDialog";
 import { getDailyNoteTitle, toISODate } from "./dailyNotes";
-import { QUICK_SEARCH_SHORTCUT } from "./QuickSearch";
+import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 import { SettingsDialog } from "./SettingsDialog";
 import { renderThumbnail } from "./thumbnail";
 
@@ -257,6 +257,7 @@ export const NotesGallery = ({
   onOpenSearch: () => void;
 }) => {
   const { editorTheme } = useHandleAppTheme();
+  const searchShortcut = useSearchShortcut();
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -709,7 +710,7 @@ export const NotesGallery = ({
             onClick={onOpenSearch}
             title="Buscar em todas as notas, pelo título ou pelo conteúdo"
           >
-            <kbd>{QUICK_SEARCH_SHORTCUT}</kbd>
+            <kbd>{formatShortcut(searchShortcut)}</kbd>
             {/* touch screens: no keyboard to hint at */}
             <span>Buscar em tudo</span>
           </button>
@@ -747,7 +748,7 @@ export const NotesGallery = ({
           type="button"
           className="notes-gallery__secondary notes-gallery__settings"
           onClick={() => setIsSettingsOpen(true)}
-          title="Configurações (backup das notas)"
+          title="Configurações (atalho da busca, backup das notas)"
           aria-label="Configurações"
         >
           {settingsIcon}
