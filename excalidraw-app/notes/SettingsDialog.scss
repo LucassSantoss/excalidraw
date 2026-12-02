@@ -64,6 +64,7 @@
     justify-content: center;
 
     kbd {
+      white-space: nowrap;
       font-family: inherit;
       font-size: 1rem;
       font-weight: 700;
@@ -83,6 +84,22 @@
         color: inherit;
       }
     }
+  }
+
+  // a shortcut of the "voltar e avançar" section, with its name
+  &__buttons#{&}__row {
+    display: grid;
+    grid-template-columns: 4.5rem 1fr auto;
+    align-items: center;
+    margin: 0.75rem 0 0;
+
+    & + & {
+      margin-top: 0.5rem;
+    }
+  }
+
+  &__row-label {
+    font-weight: 600;
   }
 
   &__hint {

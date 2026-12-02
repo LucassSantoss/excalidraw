@@ -60,6 +60,13 @@ import {
 } from "./textElement";
 import { getLineHeightInPx } from "./textMeasurements";
 import {
+  getTextLineStartX,
+  getTextLinkGeneration,
+  getTextLinkRanges,
+  splitTextLinkLines,
+  TEXT_LINK_COLOR,
+} from "./textLinks";
+import {
   isTextElement,
   isLinearElement,
   isFreeDrawElement,
@@ -218,6 +225,8 @@ export interface ExcalidrawElementWithCanvas {
   canvasOffsetY: number;
   imageCrop: ExcalidrawImageElement["crop"] | null;
   containingFrameOpacity: number;
+  /** see `getTextLinkGeneration` (text elements only) */
+  textLinkGeneration: number | null;
 }
 
 const cappedElementCanvasSize = (
@@ -341,6 +350,7 @@ const generateElementCanvas = (
     containingFrameOpacity:
       getContainingFrame(element, elementsMap)?.opacity || 100,
     imageCrop: isImageElement(element) ? element.crop : null,
+    textLinkGeneration: isTextElement(element) ? getTextLinkGeneration() : null,
   };
 };
 
@@ -703,12 +713,58 @@ const drawElementOnCanvas = (
             lineHeightPx,
           );
 
+          // links inside the text (see `textLinks.ts`): drawn part by part,
+          // in the link color and underlined. Not for RTL text, whose parts
+          // can't be laid out left to right
+          const linkRanges = rtl ? [] : getTextLinkRanges(element);
+          const linkLines = linkRanges.length
+            ? splitTextLinkLines(element.text, linkRanges)
+            : null;
+          const linkColor = applyDarkModeFilter(
+            TEXT_LINK_COLOR,
+            renderConfig.theme === THEME.DARK,
+          );
+
           for (let index = 0; index < lines.length; index++) {
-            context.fillText(
-              lines[index],
-              horizontalOffset,
-              index * lineHeightPx + verticalOffset,
-            );
+            const parts = linkLines?.[index];
+            if (!parts?.some((part) => part.linkIndex !== null)) {
+              context.fillText(
+                lines[index],
+                horizontalOffset,
+                index * lineHeightPx + verticalOffset,
+              );
+              continue;
+            }
+            const textColor = context.fillStyle;
+            withSavedContext(context, () => {
+              context.textAlign = "left";
+              let x = getTextLineStartX(
+                element,
+                context.measureText(lines[index]).width,
+              );
+              for (const part of parts) {
+                const width = context.measureText(part.text).width;
+                context.fillStyle =
+                  part.linkIndex === null ? textColor : linkColor;
+                context.fillText(
+                  part.text,
+                  x,
+                  index * lineHeightPx + verticalOffset,
+                );
+                if (part.linkIndex !== null) {
+                  const thickness = Math.max(1, element.fontSize / 16);
+                  context.fillRect(
+                    x,
+                    index * lineHeightPx +
+                      verticalOffset +
+                      element.fontSize * 0.12,
+                    width,
+                    thickness,
+                  );
+                }
+                x += width;
+              }
+            });
           }
         });
         if (shouldTemporarilyAttach) {
@@ -753,7 +809,9 @@ const generateElementWithCanvas = (
     prevElementWithCanvas.deviceScale !== renderConfig.scale ||
     prevElementWithCanvas.environment !== renderEnvironment ||
     prevElementWithCanvas.imageCrop !== imageCrop ||
-    prevElementWithCanvas.containingFrameOpacity !== containingFrameOpacity
+    prevElementWithCanvas.containingFrameOpacity !== containingFrameOpacity ||
+    (isTextElement(element) &&
+      prevElementWithCanvas.textLinkGeneration !== getTextLinkGeneration())
   ) {
     const elementWithCanvas = generateElementCanvas(
       element,

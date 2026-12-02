@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
+import { HistoryButtons } from "./HistoryButtons";
 import {
   calendarIcon,
   checkIcon,
@@ -646,6 +647,9 @@ export const NotesGallery = ({
       })}
     >
       <header className="notes-gallery__header">
+        <div className="notes-gallery__history">
+          <HistoryButtons className="notes-gallery__secondary" />
+        </div>
         {currentFolder ? (
           <nav className="notes-gallery__breadcrumb" aria-label="Pastas">
             <button
@@ -748,7 +752,7 @@ export const NotesGallery = ({
           type="button"
           className="notes-gallery__secondary notes-gallery__settings"
           onClick={() => setIsSettingsOpen(true)}
-          title="Configurações (atalho da busca, backup das notas)"
+          title="Configurações (atalhos, backup das notas)"
           aria-label="Configurações"
         >
           {settingsIcon}

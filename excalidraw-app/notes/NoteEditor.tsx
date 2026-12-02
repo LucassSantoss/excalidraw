@@ -26,10 +26,17 @@ import { LanguageList } from "../app-language/LanguageList";
 import { useAppLangCode } from "../app-language/language-state";
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
+import { HistoryButtons } from "./HistoryButtons";
 import {
   IndexedDBLibraryMigrationAdapter,
   SQLiteLibraryAdapter,
 } from "./libraryAdapters";
+import {
+  NoteLinkHoverTooltip,
+  NoteLinkSuggestions,
+  useNoteLinkClicks,
+} from "./NoteLinks";
+import { noteLinkStore } from "./noteLinks";
 import { colorDefaultsApi, isConflictError, notesApi } from "./notesApi";
 
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
@@ -37,6 +44,7 @@ import { renderThumbnail } from "./thumbnail";
 
 import "./NoteEditor.scss";
 
+import type { NoteLinkTarget } from "./noteLinks";
 import type { Note } from "./notesApi";
 
 const SAVE_DEBOUNCE_MS = 800;
@@ -402,12 +410,15 @@ const useColorTopPicksDefaults = () => {
 export const NoteEditor = ({
   noteId,
   onClose,
+  onOpenNote,
   onOpenSearch,
 }: {
   noteId: string;
   onClose: () => void;
-  /** opens the search across every note (`QuickSearch`) */
-  onOpenSearch: () => void;
+  /** opens another note (a link to it was clicked) */
+  onOpenNote: (note: NoteLinkTarget) => void;
+  /** opens the search across every note (`QuickSearch`), with `query` */
+  onOpenSearch: (query?: string) => void;
 }) => {
   const excalidrawAPI = useExcalidrawAPI();
   const { editorTheme, appTheme, setAppTheme } = useHandleAppTheme();
@@ -605,6 +616,39 @@ export const NoteEditor = ({
     onClose();
   };
 
+  // links to other notes (`@Note title` in a text): Cmd/Ctrl+click opens one
+  const containerRef = useRef<HTMLDivElement>(null);
+  const openLinkedNote = useCallback(
+    async (note: NoteLinkTarget) => {
+      if (note.id === noteId) {
+        return;
+      }
+      await prepareToClose();
+      onOpenNote(note);
+    },
+    [noteId, prepareToClose, onOpenNote],
+  );
+  const linkHover = useNoteLinkClicks({
+    api: excalidrawAPI,
+    containerRef,
+    onOpenNote: openLinkedNote,
+    onOpenSearch,
+  });
+
+  // the notes links point to changed (e.g. one was renamed elsewhere): draws
+  // the links again
+  useEffect(() => {
+    if (!excalidrawAPI) {
+      return;
+    }
+    return noteLinkStore.subscribe(() =>
+      excalidrawAPI.updateScene({
+        elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
+        captureUpdate: CaptureUpdateAction.NEVER,
+      }),
+    );
+  }, [excalidrawAPI]);
+
   const saveTitle = (value: string) => {
     saver.saveTitle(value);
   };
@@ -625,7 +669,13 @@ export const NoteEditor = ({
   }
 
   return (
-    <div style={{ height: "100%" }} className="excalidraw-app note-editor">
+    <div
+      ref={containerRef}
+      style={{ height: "100%" }}
+      className={clsx("excalidraw-app note-editor", {
+        "note-editor--over-link": linkHover?.isModifierPressed,
+      })}
+    >
       <Excalidraw
         initialData={initialData}
         onChange={saver.onChange}
@@ -696,10 +746,11 @@ export const NoteEditor = ({
             >
               {isMobile ? "" : SAVE_STATUS_LABELS[saver.status]}
             </span>
+            <HistoryButtons className="note-editor__back note-editor__history" />
             <button
               type="button"
               className="note-editor__back"
-              onClick={onOpenSearch}
+              onClick={() => onOpenSearch()}
               title={`Buscar notas (${formatShortcut(searchShortcut)})`}
               aria-label="Buscar notas"
             >
@@ -746,6 +797,13 @@ export const NoteEditor = ({
           <WelcomeScreen.Hints.HelpHint />
         </WelcomeScreen>
       </Excalidraw>
+      <NoteLinkHoverTooltip hover={linkHover} theme={editorTheme} />
+      <NoteLinkSuggestions
+        api={excalidrawAPI}
+        containerRef={containerRef}
+        currentNoteId={noteId}
+        theme={editorTheme}
+      />
     </div>
   );
 };

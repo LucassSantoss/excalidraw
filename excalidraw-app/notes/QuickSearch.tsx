@@ -29,15 +29,18 @@ const getItemKey = (item: Item) =>
  */
 export const QuickSearch = ({
   theme,
+  initialQuery = "",
   onOpenNote,
   onClose,
 }: {
   theme: "light" | "dark";
+  /** e.g. the title of a link pointing to several notes */
+  initialQuery?: string;
   onOpenNote: (note: NoteSummary) => void;
   onClose: () => void;
 }) => {
   const searchShortcut = formatShortcut(useSearchShortcut());
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [items, setItems] = useState<Item[] | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [folderNames, setFolderNames] = useState<Map<string, string>>(

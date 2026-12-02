@@ -78,3 +78,21 @@ export const uploadIcon = createIcon(
   </g>,
   tablerIconProps,
 );
+
+export const arrowLeftIcon = createIcon(
+  <g>
+    <path d="M5 12l14 0" />
+    <path d="M5 12l6 6" />
+    <path d="M5 12l6 -6" />
+  </g>,
+  tablerIconProps,
+);
+
+export const arrowRightIcon = createIcon(
+  <g>
+    <path d="M5 12l14 0" />
+    <path d="M13 18l6 -6" />
+    <path d="M13 6l6 6" />
+  </g>,
+  tablerIconProps,
+);

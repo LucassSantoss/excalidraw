@@ -98,6 +98,7 @@ export * from "./sortElements";
 export * from "./store";
 export * from "./stickyNote";
 export * from "./textElement";
+export * from "./textLinks";
 export * from "./textMeasurements";
 export * from "./textWrapping";
 export * from "./transform";
