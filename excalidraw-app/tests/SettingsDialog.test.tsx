@@ -268,13 +268,13 @@ describe("SettingsDialog: going back and forward", () => {
     fireEvent.mouseUp(window, { button });
   };
 
-  it("uses Ctrl+← and Ctrl+→ by default (Cmd on the Mac)", () => {
+  it("uses Ctrl+Alt+[ and Ctrl+Alt+] by default (⇧⌘[ and ⇧⌘] on the Mac)", () => {
     renderDialog();
-    expect(recorder("voltar")).toHaveTextContent("Ctrl+←");
-    expect(recorder("avançar")).toHaveTextContent("Ctrl+→");
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+Alt+[");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+Alt+]");
     expect(
       screen.getByRole("button", {
-        name: "Voltar ao padrão do atalho de voltar (Ctrl+←)",
+        name: "Voltar ao padrão do atalho de voltar (Ctrl+Alt+[)",
       }),
     ).toBeDisabled();
   });
@@ -313,12 +313,12 @@ describe("SettingsDialog: going back and forward", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Voltar ao padrão do atalho de voltar (Ctrl+←)",
+        name: "Voltar ao padrão do atalho de voltar (Ctrl+Alt+[)",
       }),
     );
-    expect(recorder("voltar")).toHaveTextContent("Ctrl+←");
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+Alt+[");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Atalho de voltar restaurado: Ctrl+←.",
+      "Atalho de voltar restaurado: Ctrl+Alt+[.",
     );
   });
 
@@ -326,25 +326,26 @@ describe("SettingsDialog: going back and forward", () => {
     renderDialog();
     fireEvent.click(recorder("voltar"));
     fireEvent.keyDown(recorder("voltar"), {
-      key: "ArrowRight",
-      code: "ArrowRight",
+      key: "]",
+      code: "BracketRight",
       ctrlKey: true,
+      altKey: true,
     });
 
-    expect(recorder("voltar")).toHaveTextContent("Ctrl+→");
-    expect(recorder("avançar")).toHaveTextContent("Ctrl+←");
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+Alt+]");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+Alt+[");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Atalho de voltar salvo: Ctrl+→. Avançar ficou com Ctrl+←.",
+      "Atalho de voltar salvo: Ctrl+Alt+]. Avançar ficou com Ctrl+Alt+[.",
     );
 
     // back to the default swaps them back
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Voltar ao padrão do atalho de voltar (Ctrl+←)",
+        name: "Voltar ao padrão do atalho de voltar (Ctrl+Alt+[)",
       }),
     );
-    expect(recorder("voltar")).toHaveTextContent("Ctrl+←");
-    expect(recorder("avançar")).toHaveTextContent("Ctrl+→");
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+Alt+[");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+Alt+]");
   });
 
   it("doesn't take the search shortcut, nor the mouse for the search", () => {
@@ -358,7 +359,7 @@ describe("SettingsDialog: going back and forward", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Ctrl+O já é o atalho de abrir a busca",
     );
-    expect(recorder("avançar")).toHaveTextContent("Ctrl+→");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+Alt+]");
 
     fireEvent.click(screen.getByRole("button", { name: /Atalho da busca/ }));
     sideButton(3);

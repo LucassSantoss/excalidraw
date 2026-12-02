@@ -38,32 +38,49 @@ beforeEach(() => {
 });
 
 describe("navigation shortcuts", () => {
-  it("are Cmd+← and Cmd+→ by default (Ctrl+← and Ctrl+→ off the Mac)", () => {
+  it("are ⇧⌘[ and ⇧⌘] by default (Ctrl+Alt+[ and Ctrl+Alt+] off the Mac)", () => {
     expect(getDefaultNavigationShortcut("back", true)).toEqual(
-      shortcut("ArrowLeft", { meta: true }),
+      shortcut("BracketLeft", { meta: true, shift: true }),
     );
     expect(getDefaultNavigationShortcut("forward", true)).toEqual(
-      shortcut("ArrowRight", { meta: true }),
+      shortcut("BracketRight", { meta: true, shift: true }),
     );
     expect(getDefaultNavigationShortcut("back", false)).toEqual(
-      shortcut("ArrowLeft", { ctrl: true }),
+      shortcut("BracketLeft", { ctrl: true, alt: true }),
     );
     expect(getDefaultNavigationShortcut("forward", false)).toEqual(
-      shortcut("ArrowRight", { ctrl: true }),
+      shortcut("BracketRight", { ctrl: true, alt: true }),
     );
+    // free in the editor, on the Mac and off it
+    for (const isMac of [true, false]) {
+      for (const action of ["back", "forward"] as const) {
+        expect(
+          checkNavigationShortcut(
+            action,
+            getDefaultNavigationShortcut(action, isMac),
+            isMac,
+          ),
+        ).toEqual({ valid: true });
+      }
+    }
 
     // the tests don't run on a Mac
     expect(
-      getNavigationActionForKey(keydown("ArrowLeft", { ctrlKey: true })),
+      getNavigationActionForKey(
+        keydown("BracketLeft", { ctrlKey: true, altKey: true }),
+      ),
     ).toBe("back");
     expect(
-      getNavigationActionForKey(keydown("ArrowRight", { ctrlKey: true })),
-    ).toBe("forward");
-    expect(getNavigationActionForKey(keydown("ArrowLeft"))).toBeNull();
-    expect(
       getNavigationActionForKey(
-        keydown("ArrowLeft", { ctrlKey: true, shiftKey: true }),
+        keydown("BracketRight", { ctrlKey: true, altKey: true }),
       ),
+    ).toBe("forward");
+    // Ctrl+[ (send backward) and Ctrl+← (flowchart) stay the editor's
+    expect(
+      getNavigationActionForKey(keydown("BracketLeft", { ctrlKey: true })),
+    ).toBeNull();
+    expect(
+      getNavigationActionForKey(keydown("ArrowLeft", { ctrlKey: true })),
     ).toBeNull();
     // no mouse button until one is picked in the settings
     for (const button of [0, 1, 2, 3, 4]) {
@@ -85,12 +102,16 @@ describe("navigation shortcuts", () => {
   it("can be changed to the mouse's side buttons, and saved", () => {
     setNavigationShortcut("back", { mouseButton: 3 });
     expect(getNavigationActionForMouseButton(3)).toBe("back");
-    // Ctrl+← doesn't go back anymore, Ctrl+→ still goes forward
+    // Ctrl+Alt+[ doesn't go back anymore, Ctrl+Alt+] still goes forward
     expect(
-      getNavigationActionForKey(keydown("ArrowLeft", { ctrlKey: true })),
+      getNavigationActionForKey(
+        keydown("BracketLeft", { ctrlKey: true, altKey: true }),
+      ),
     ).toBeNull();
     expect(
-      getNavigationActionForKey(keydown("ArrowRight", { ctrlKey: true })),
+      getNavigationActionForKey(
+        keydown("BracketRight", { ctrlKey: true, altKey: true }),
+      ),
     ).toBe("forward");
 
     resetNavigationShortcutCache();
@@ -177,14 +198,15 @@ describe("navigation shortcuts", () => {
     expect(findShortcutConflict(shortcut("KeyP", { meta: true }), "back")).toBe(
       "search",
     );
+    const ctrlAlt = { ctrl: true, alt: true };
     expect(
-      findShortcutConflict(shortcut("ArrowRight", { ctrl: true }), "back"),
+      findShortcutConflict(shortcut("BracketRight", ctrlAlt), "back"),
     ).toBe("forward");
     expect(
-      findShortcutConflict(shortcut("ArrowLeft", { ctrl: true }), "back"),
+      findShortcutConflict(shortcut("BracketLeft", ctrlAlt), "back"),
     ).toBeNull();
     expect(
-      findShortcutConflict(shortcut("ArrowLeft", { ctrl: true }), "search"),
+      findShortcutConflict(shortcut("BracketLeft", ctrlAlt), "search"),
     ).toBe("back");
     setNavigationShortcut("forward", { mouseButton: 4 });
     expect(findShortcutConflict({ mouseButton: 4 }, "back")).toBe("forward");
