@@ -8,6 +8,8 @@ import { useHandleAppTheme } from "../useHandleAppTheme";
 import "../index.scss";
 
 import { NoteEditor } from "./NoteEditor";
+import { noteLinkStore } from "./noteLinks";
+import { notesApi } from "./notesApi";
 import { NotesGallery } from "./NotesGallery";
 import { QuickSearch } from "./QuickSearch";
 import {
@@ -68,11 +70,37 @@ export const NotesApp = () => {
 
   const openGallery = useCallback(() => navigate({ note: null }), []);
 
+  // the notes that `@Note title` in a drawing can link to (see `noteLinks.ts`):
+  // reloaded when moving between notes and when coming back to the app, in
+  // case notes were created or renamed elsewhere
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      notesApi
+        .list()
+        .then((notes) => {
+          if (!cancelled) {
+            noteLinkStore.setNotes(notes);
+          }
+        })
+        .catch((error) => console.error("Failed to load the notes", error));
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+    };
+  }, [noteId, folderId]);
+
   // Cmd+O (macOS) / Ctrl+O, or the shortcut chosen in the settings: search
   // every note, from the gallery or a note. Captured before the editor, where
   // Cmd+O would open a file (and the chosen one may be an editor shortcut)
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const openSearch = useCallback(() => setIsSearchOpen(true), []);
+  // what the search starts with (`null`: closed)
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const openSearch = useCallback(
+    (query?: unknown) => setSearchQuery(typeof query === "string" ? query : ""),
+    [],
+  );
   const { editorTheme } = useHandleAppTheme();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -85,7 +113,7 @@ export const NotesApp = () => {
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        setIsSearchOpen(true);
+        setSearchQuery("");
       }
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
@@ -109,6 +137,7 @@ export const NotesApp = () => {
             <NoteEditor
               noteId={noteId}
               onClose={openGallery}
+              onOpenNote={openNote}
               onOpenSearch={openSearch}
             />
           </ExcalidrawAPIProvider>
@@ -120,11 +149,12 @@ export const NotesApp = () => {
             onOpenSearch={openSearch}
           />
         )}
-        {isSearchOpen && (
+        {searchQuery !== null && (
           <QuickSearch
             theme={editorTheme}
+            initialQuery={searchQuery}
             onOpenNote={openNote}
-            onClose={() => setIsSearchOpen(false)}
+            onClose={() => setSearchQuery(null)}
           />
         )}
       </Provider>
