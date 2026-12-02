@@ -9,15 +9,16 @@ import {
   isSameShortcut,
   isShortcut,
   matchesShortcut,
+  withCmd,
 } from "./searchShortcut";
 
 import type { Shortcut, ShortcutCheck } from "./searchShortcut";
 
 /**
  * What goes back to the previous note (or screen) and forward again, like a
- * browser's ← and →: the mouse's side buttons by default, which the user can
- * swap, or replace with a keyboard shortcut, in the settings. Kept per
- * computer, in localStorage, like the search shortcut.
+ * browser's ← and →: Cmd+← and Cmd+→ by default (Ctrl on Windows and Linux),
+ * which the user can change in the settings, to other keys or to the mouse's
+ * side buttons. Kept per computer, in localStorage, like the search shortcut.
  */
 
 /** the mouse's side buttons (`MouseEvent.button`): 3 is back, 4 forward */
@@ -51,11 +52,12 @@ export const isMouseShortcut = (
   shortcut: NavigationShortcut,
 ): shortcut is MouseShortcut => "mouseButton" in shortcut;
 
+/** Cmd+← and Cmd+→ (Ctrl+← and Ctrl+→ on Windows and Linux) */
 export const getDefaultNavigationShortcut = (
   action: NavigationAction,
-): NavigationShortcut => ({
-  mouseButton: action === "back" ? MOUSE_BACK_BUTTON : MOUSE_FORWARD_BUTTON,
-});
+  isMac = isDarwin,
+): NavigationShortcut =>
+  withCmd(action === "back" ? "ArrowLeft" : "ArrowRight", {}, isMac);
 
 /** e.g. "Mouse: voltar", "⌘←", "Alt+←" */
 export const formatNavigationShortcut = (

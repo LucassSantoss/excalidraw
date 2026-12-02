@@ -409,7 +409,7 @@ const NavigationShortcutsSection = ({
       <h3>Voltar e avançar entre notas</h3>
       <p>
         Volta para a nota (ou a tela) anterior e avança de novo, como num
-        navegador. Pode ser um botão lateral do mouse ou um atalho do teclado.
+        navegador. Pode ser um atalho do teclado ou um botão lateral do mouse.
       </p>
       {NAVIGATION_ACTIONS.map((action) => {
         const shortcut = shortcuts[action];

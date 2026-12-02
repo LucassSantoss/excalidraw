@@ -2,6 +2,7 @@ import {
   checkNavigationShortcut,
   findShortcutConflict,
   formatNavigationShortcut,
+  getDefaultNavigationShortcut,
   getNavigationActionForKey,
   getNavigationActionForMouseButton,
   getNavigationShortcut,
@@ -37,18 +38,37 @@ beforeEach(() => {
 });
 
 describe("navigation shortcuts", () => {
-  it("are the mouse's side buttons by default", () => {
-    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
-    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
-    expect(getNavigationActionForMouseButton(3)).toBe("back");
-    expect(getNavigationActionForMouseButton(4)).toBe("forward");
-    // left, middle and right clicks stay the editor's
-    expect(getNavigationActionForMouseButton(0)).toBeNull();
-    expect(getNavigationActionForMouseButton(1)).toBeNull();
-    expect(getNavigationActionForMouseButton(2)).toBeNull();
+  it("are Cmd+← and Cmd+→ by default (Ctrl+← and Ctrl+→ off the Mac)", () => {
+    expect(getDefaultNavigationShortcut("back", true)).toEqual(
+      shortcut("ArrowLeft", { meta: true }),
+    );
+    expect(getDefaultNavigationShortcut("forward", true)).toEqual(
+      shortcut("ArrowRight", { meta: true }),
+    );
+    expect(getDefaultNavigationShortcut("back", false)).toEqual(
+      shortcut("ArrowLeft", { ctrl: true }),
+    );
+    expect(getDefaultNavigationShortcut("forward", false)).toEqual(
+      shortcut("ArrowRight", { ctrl: true }),
+    );
+
+    // the tests don't run on a Mac
     expect(
-      getNavigationActionForKey(keydown("ArrowLeft", { metaKey: true })),
+      getNavigationActionForKey(keydown("ArrowLeft", { ctrlKey: true })),
+    ).toBe("back");
+    expect(
+      getNavigationActionForKey(keydown("ArrowRight", { ctrlKey: true })),
+    ).toBe("forward");
+    expect(getNavigationActionForKey(keydown("ArrowLeft"))).toBeNull();
+    expect(
+      getNavigationActionForKey(
+        keydown("ArrowLeft", { ctrlKey: true, shiftKey: true }),
+      ),
     ).toBeNull();
+    // no mouse button until one is picked in the settings
+    for (const button of [0, 1, 2, 3, 4]) {
+      expect(getNavigationActionForMouseButton(button)).toBeNull();
+    }
   });
 
   it("formats mouse buttons and keys", () => {
@@ -62,22 +82,22 @@ describe("navigation shortcuts", () => {
     ).toBe("Alt+→");
   });
 
-  it("can be changed to keys, and saved", () => {
-    setNavigationShortcut("back", shortcut("ArrowLeft", { meta: true }));
+  it("can be changed to the mouse's side buttons, and saved", () => {
+    setNavigationShortcut("back", { mouseButton: 3 });
+    expect(getNavigationActionForMouseButton(3)).toBe("back");
+    // Ctrl+← doesn't go back anymore, Ctrl+→ still goes forward
     expect(
-      getNavigationActionForKey(keydown("ArrowLeft", { metaKey: true })),
-    ).toBe("back");
-    // the side button doesn't go back anymore
-    expect(getNavigationActionForMouseButton(3)).toBeNull();
-    expect(getNavigationActionForMouseButton(4)).toBe("forward");
+      getNavigationActionForKey(keydown("ArrowLeft", { ctrlKey: true })),
+    ).toBeNull();
+    expect(
+      getNavigationActionForKey(keydown("ArrowRight", { ctrlKey: true })),
+    ).toBe("forward");
 
     resetNavigationShortcutCache();
-    expect(getNavigationShortcut("back")).toEqual(
-      shortcut("ArrowLeft", { meta: true }),
-    );
+    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
 
     // the default isn't stored
-    setNavigationShortcut("back", { mouseButton: 3 });
+    setNavigationShortcut("back", getDefaultNavigationShortcut("back"));
     expect(
       localStorage.getItem(NAVIGATION_SHORTCUT_STORAGE_KEYS.back),
     ).toBeNull();
@@ -97,8 +117,12 @@ describe("navigation shortcuts", () => {
       NAVIGATION_SHORTCUT_STORAGE_KEYS.forward,
       JSON.stringify({ mouseButton: 0 }),
     );
-    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
-    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
+    expect(getNavigationShortcut("back")).toEqual(
+      getDefaultNavigationShortcut("back"),
+    );
+    expect(getNavigationShortcut("forward")).toEqual(
+      getDefaultNavigationShortcut("forward"),
+    );
 
     // a key without modifier would get in the way of typing
     localStorage.setItem(
@@ -106,7 +130,9 @@ describe("navigation shortcuts", () => {
       JSON.stringify(shortcut("KeyB")),
     );
     resetNavigationShortcutCache();
-    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
+    expect(getNavigationShortcut("back")).toEqual(
+      getDefaultNavigationShortcut("back"),
+    );
   });
 
   it("checks keys like the search shortcut, with its own warning", () => {
@@ -151,11 +177,17 @@ describe("navigation shortcuts", () => {
     expect(findShortcutConflict(shortcut("KeyP", { meta: true }), "back")).toBe(
       "search",
     );
+    expect(
+      findShortcutConflict(shortcut("ArrowRight", { ctrl: true }), "back"),
+    ).toBe("forward");
+    expect(
+      findShortcutConflict(shortcut("ArrowLeft", { ctrl: true }), "back"),
+    ).toBeNull();
+    expect(
+      findShortcutConflict(shortcut("ArrowLeft", { ctrl: true }), "search"),
+    ).toBe("back");
+    setNavigationShortcut("forward", { mouseButton: 4 });
     expect(findShortcutConflict({ mouseButton: 4 }, "back")).toBe("forward");
     expect(findShortcutConflict({ mouseButton: 3 }, "back")).toBeNull();
-    setNavigationShortcut("back", shortcut("ArrowLeft", { meta: true }));
-    expect(
-      findShortcutConflict(shortcut("ArrowLeft", { meta: true }), "search"),
-    ).toBe("back");
   });
 });

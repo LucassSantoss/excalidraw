@@ -20,7 +20,7 @@ export type Shortcut = {
 export const SEARCH_SHORTCUT_STORAGE_KEY = "excalidraw-notes-search-shortcut";
 
 /** the "command" modifier: Cmd on macOS, Ctrl elsewhere */
-const withCmd = (
+export const withCmd = (
   code: string,
   { alt = false, shift = false, ctrl = false } = {},
   isMac = isDarwin,

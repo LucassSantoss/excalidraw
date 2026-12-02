@@ -268,13 +268,13 @@ describe("SettingsDialog: going back and forward", () => {
     fireEvent.mouseUp(window, { button });
   };
 
-  it("uses the mouse's side buttons by default", () => {
+  it("uses Ctrl+← and Ctrl+→ by default (Cmd on the Mac)", () => {
     renderDialog();
-    expect(recorder("voltar")).toHaveTextContent("Mouse: voltar");
-    expect(recorder("avançar")).toHaveTextContent("Mouse: avançar");
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+←");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+→");
     expect(
       screen.getByRole("button", {
-        name: "Voltar ao padrão do atalho de voltar (Mouse: voltar)",
+        name: "Voltar ao padrão do atalho de voltar (Ctrl+←)",
       }),
     ).toBeDisabled();
   });
@@ -300,30 +300,51 @@ describe("SettingsDialog: going back and forward", () => {
     );
   });
 
-  it("records a side button of the mouse, swapping them if needed", () => {
+  it("records a side button of the mouse", () => {
     renderDialog();
     fireEvent.click(recorder("voltar"));
-    sideButton(4);
+    sideButton(3);
 
-    expect(recorder("voltar")).toHaveTextContent("Mouse: avançar");
-    expect(recorder("avançar")).toHaveTextContent("Mouse: voltar");
-    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 4 });
-    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 3 });
+    expect(recorder("voltar")).toHaveTextContent("Mouse: voltar");
+    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Atalho de voltar salvo: Mouse: avançar. Avançar ficou com Mouse: voltar.",
+      "Atalho de voltar salvo: Mouse: voltar.",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Voltar ao padrão do atalho de voltar (Ctrl+←)",
+      }),
+    );
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+←");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho de voltar restaurado: Ctrl+←.",
+    );
+  });
+
+  it("swaps the two when one takes the other's shortcut", () => {
+    renderDialog();
+    fireEvent.click(recorder("voltar"));
+    fireEvent.keyDown(recorder("voltar"), {
+      key: "ArrowRight",
+      code: "ArrowRight",
+      ctrlKey: true,
+    });
+
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+→");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+←");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atalho de voltar salvo: Ctrl+→. Avançar ficou com Ctrl+←.",
     );
 
     // back to the default swaps them back
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Voltar ao padrão do atalho de voltar (Mouse: voltar)",
+        name: "Voltar ao padrão do atalho de voltar (Ctrl+←)",
       }),
     );
-    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
-    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Atalho de voltar restaurado: Mouse: voltar.",
-    );
+    expect(recorder("voltar")).toHaveTextContent("Ctrl+←");
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+→");
   });
 
   it("doesn't take the search shortcut, nor the mouse for the search", () => {
@@ -337,7 +358,7 @@ describe("SettingsDialog: going back and forward", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Ctrl+O já é o atalho de abrir a busca",
     );
-    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
+    expect(recorder("avançar")).toHaveTextContent("Ctrl+→");
 
     fireEvent.click(screen.getByRole("button", { name: /Atalho da busca/ }));
     sideButton(3);
