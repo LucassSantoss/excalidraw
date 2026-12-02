@@ -17,12 +17,14 @@ import {
   chevronRightIcon,
   folderIcon,
   folderPlusIcon,
+  settingsIcon,
   starIcon,
 } from "./icons";
 import { foldersApi, notesApi } from "./notesApi";
 import { usePromptDialog } from "./PromptDialog";
 import { getDailyNoteTitle, toISODate } from "./dailyNotes";
 import { QUICK_SEARCH_SHORTCUT } from "./QuickSearch";
+import { SettingsDialog } from "./SettingsDialog";
 import { renderThumbnail } from "./thumbnail";
 
 import "./NotesGallery.scss";
@@ -267,6 +269,7 @@ export const NotesGallery = ({
   // anchor of shift-click range selections
   const [lastToggledId, setLastToggledId] = useState<string | null>(null);
   const { prompt, confirm, dialog } = usePromptDialog();
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const refresh = useCallback(
     () =>
@@ -618,7 +621,7 @@ export const NotesGallery = ({
 
   // Escape clears the selection (unless a dialog is open: it closes it)
   useEffect(() => {
-    if (!isSelecting || dialog) {
+    if (!isSelecting || dialog || isSettingsOpen) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -628,7 +631,7 @@ export const NotesGallery = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isSelecting, dialog, clearSelection]);
+  }, [isSelecting, dialog, isSettingsOpen, clearSelection]);
 
   const showFolders = !isSearching && !currentFolder && !!galleryFolders.length;
   const isEmpty = notes && !notes.length && !galleryFolders.length;
@@ -740,6 +743,15 @@ export const NotesGallery = ({
             Nova nota
           </button>
         )}
+        <button
+          type="button"
+          className="notes-gallery__secondary notes-gallery__settings"
+          onClick={() => setIsSettingsOpen(true)}
+          title="Configurações (backup das notas)"
+          aria-label="Configurações"
+        >
+          {settingsIcon}
+        </button>
       </header>
 
       {error && <p className="notes-gallery__error">{error}</p>}
@@ -914,6 +926,15 @@ export const NotesGallery = ({
       )}
 
       {dialog}
+      {isSettingsOpen && (
+        <SettingsDialog
+          onClose={() => setIsSettingsOpen(false)}
+          onImported={() => {
+            clearSelection();
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 };

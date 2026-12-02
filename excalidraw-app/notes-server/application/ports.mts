@@ -83,3 +83,22 @@ export interface ColorDefaultsRepository {
 
 /** runs `fn` atomically: all of its writes, or none if it throws */
 export type RunInTransaction = (fn: () => void) => void;
+
+/** how much a notes database holds */
+export type DatabaseSummary = { noteCount: number; folderCount: number };
+
+/** the database as a whole file, for backups and moving to another computer */
+export interface DatabaseFiles {
+  summary(): DatabaseSummary;
+  /** writes a consistent copy of the database to `file` (must not exist) */
+  snapshot(file: string): void;
+  /**
+   * checks `file` is a notes database (of this version or an older one) and
+   * migrates it in place to the current schema. Throws `InvalidInputError`
+   * if it isn't one
+   */
+  prepareImport(file: string): DatabaseSummary;
+  /** replaces all the data (notes, folders, library…) by that of `file`,
+   * prepared by `prepareImport`, atomically */
+  replaceWith(file: string): void;
+}

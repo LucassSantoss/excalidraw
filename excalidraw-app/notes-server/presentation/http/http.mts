@@ -6,6 +6,10 @@ import {
   NotFoundError,
 } from "../../domain/errors.mts";
 
+import fs from "node:fs";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const MAX_BODY_SIZE = 200 * 1024 * 1024; // 200MB (scenes with images)
@@ -56,6 +60,31 @@ export const readJSONBody = async (req: IncomingMessage) => {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     throw new HttpError(400, "invalid JSON");
+  }
+};
+
+/** writes the raw request body (e.g. an uploaded file) to `file` */
+export const receiveFile = async (
+  req: IncomingMessage,
+  file: string,
+  maxSize: number,
+) => {
+  let size = 0;
+  await pipeline(
+    req,
+    new Transform({
+      transform(chunk: Buffer, _, callback) {
+        size += chunk.length;
+        callback(
+          size > maxSize ? new HttpError(413, "payload too large") : null,
+          chunk,
+        );
+      },
+    }),
+    fs.createWriteStream(file),
+  );
+  if (!size) {
+    throw new HttpError(400, "empty body");
   }
 };
 

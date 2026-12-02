@@ -1,4 +1,5 @@
 import { createColorDefaultsRoutes } from "./colorDefaultsRoutes.mts";
+import { createDatabaseRoutes } from "./databaseRoutes.mts";
 import { createFoldersRoutes } from "./foldersRoutes.mts";
 import { getErrorStatus, HttpError, sendJSON } from "./http.mts";
 import { createLibraryRoutes } from "./libraryRoutes.mts";
@@ -6,12 +7,14 @@ import { createNotesRoutes } from "./notesRoutes.mts";
 
 import type { RouteRequest } from "./http.mts";
 import type { ColorDefaultsService } from "../../application/colorDefaultsService.mts";
+import type { DatabaseService } from "../../application/databaseService.mts";
 import type { FoldersService } from "../../application/foldersService.mts";
 import type { LibraryService } from "../../application/libraryService.mts";
 import type { NotesService } from "../../application/notesService.mts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-const API_PATH = /^\/api\/(notes|folders|library|color-defaults)(\/|\?|$)/;
+const API_PATH =
+  /^\/api\/(notes|folders|library|color-defaults|database)(\/|\?|$)/;
 
 /**
  * Connect-style middleware serving `/api/*`; other requests go to `next`.
@@ -22,11 +25,13 @@ export const createApiHandler = (services: {
   folders: FoldersService;
   library: LibraryService;
   colorDefaults: ColorDefaultsService;
+  database: DatabaseService;
 }) => {
   const notesRoutes = createNotesRoutes(services.notes);
   const foldersRoutes = createFoldersRoutes(services.folders);
   const libraryRoutes = createLibraryRoutes(services.library);
   const colorDefaultsRoutes = createColorDefaultsRoutes(services.colorDefaults);
+  const databaseRoutes = createDatabaseRoutes(services.database);
 
   const route = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -48,6 +53,9 @@ export const createApiHandler = (services: {
     if (resource === "folders" && !action) {
       return foldersRoutes(request);
     }
+    if (resource === "database" && !action) {
+      return databaseRoutes(request);
+    }
     if (resource === "notes") {
       return notesRoutes(request);
     }
@@ -62,6 +70,11 @@ export const createApiHandler = (services: {
       const status = getErrorStatus(error);
       if (status === 500) {
         console.error("[notes-api]", error);
+      }
+      if (res.headersSent) {
+        // failed while sending a file (e.g. an export): nothing else to say
+        res.destroy();
+        return;
       }
       sendJSON(res, status, { error: error.message });
     });

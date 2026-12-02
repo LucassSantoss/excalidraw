@@ -752,6 +752,266 @@ describe("notes API: database", () => {
   });
 });
 
+describe("notes API: exporting and importing the database", () => {
+  const upload = async (
+    url: string,
+    data: Uint8Array<ArrayBuffer> | string,
+  ) => {
+    const response = await fetch(`${baseURL}${url}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: data,
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  const exportDatabase = async () => {
+    const response = await fetch(`${baseURL}/api/database/export`);
+    return {
+      status: response.status,
+      headers: response.headers,
+      data: new Uint8Array(await response.arrayBuffer()),
+    };
+  };
+
+  /** the titles of the notes, most recent first */
+  const listTitles = async () =>
+    (await request("GET", "/api/notes")).body.map(
+      (note: { title: string }) => note.title,
+    );
+
+  const backupDir = () => path.join(dir, "backups");
+
+  /** a database file, written with `sql` */
+  const createDatabaseFile = (sql: string, journalMode = "DELETE") => {
+    const file = path.join(dir, `other-${Math.random()}.db`);
+    const db = new DatabaseSync(file);
+    db.exec(`PRAGMA journal_mode = ${journalMode}`);
+    db.exec(sql);
+    db.close();
+    return Uint8Array.from(fs.readFileSync(file));
+  };
+
+  /** fills the database with a bit of everything it stores */
+  const createContent = async () => {
+    const folder = await createFolder("Trabalho");
+    const note = await createNote({ title: "Plano", folderId: folder.id });
+    await request("PUT", `/api/notes/${note.id}`, {
+      elements: [
+        { id: "t", type: "text", text: "segredo" },
+        { id: "i", type: "image", fileId: "f1" },
+      ],
+      appState: { viewBackgroundColor: "#fff" },
+      files: { f1: { id: "f1", dataURL: "data:image" } },
+      thumbnail: PNG_DATA_URL,
+      isFavorite: true,
+    });
+    await request("PUT", "/api/library", {
+      libraryItems: [{ id: "item", elements: [] }],
+    });
+    await request("PUT", "/api/color-defaults/elementStroke", {
+      defaults: ["#e03131"],
+    });
+    return { folder, note };
+  };
+
+  it("exports the database as a SQLite file", async () => {
+    await createContent();
+    const exported = await exportDatabase();
+    expect(exported.status).toBe(200);
+    expect(exported.headers.get("content-type")).toBe(
+      "application/vnd.sqlite3",
+    );
+    expect(exported.headers.get("content-disposition")).toMatch(
+      /^attachment; filename="excalidraw-notes_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.db"$/,
+    );
+    expect(Buffer.from(exported.data.subarray(0, 16)).toString("latin1")).toBe(
+      "SQLite format 3\0",
+    );
+
+    // a plain database file, readable on its own (nothing left in a WAL)
+    const file = path.join(dir, "exported.db");
+    fs.writeFileSync(file, exported.data);
+    const db = new DatabaseSync(file, { readOnly: true });
+    expect(db.prepare("SELECT title FROM notes").all()).toEqual([
+      { title: "Plano" },
+    ]);
+    db.close();
+  });
+
+  it("imports an exported database, replacing all the data", async () => {
+    const { folder, note } = await createContent();
+    const exported = await exportDatabase();
+
+    // what this computer has meanwhile
+    await request("DELETE", `/api/notes/${note.id}`);
+    await request("DELETE", `/api/folders/${folder.id}`);
+    await createNote({ title: "Local" });
+    await request("PUT", "/api/library", { libraryItems: [] });
+
+    const imported = await upload("/api/database/import", exported.data);
+    expect(imported).toMatchObject({
+      status: 200,
+      body: {
+        imported: { noteCount: 1, folderCount: 1 },
+        previous: { noteCount: 1, folderCount: 0 },
+      },
+    });
+
+    expect(await listTitles()).toEqual(["Plano"]);
+    expect((await request("GET", "/api/folders")).body).toMatchObject([
+      { id: folder.id, name: "Trabalho", noteCount: 1 },
+    ]);
+    const restored = (await request("GET", `/api/notes/${note.id}`)).body;
+    expect(restored).toMatchObject({
+      folderId: folder.id,
+      isFavorite: true,
+      hasThumbnail: true,
+      appState: { viewBackgroundColor: "#fff" },
+      files: { f1: { id: "f1", dataURL: "data:image" } },
+    });
+    expect(
+      (await fetch(`${baseURL}/api/notes/${note.id}/thumbnail`)).status,
+    ).toBe(200);
+    expect((await request("GET", "/api/library")).body).toEqual({
+      libraryItems: [{ id: "item", elements: [] }],
+    });
+    expect((await request("GET", "/api/color-defaults")).body).toEqual({
+      elementStroke: ["#e03131"],
+    });
+    // the drawings' text is searchable
+    expect(
+      (await request("GET", "/api/notes/search?q=segredo")).body.map(
+        (result: { title: string }) => result.title,
+      ),
+    ).toEqual(["Plano"]);
+
+    // the replaced data was backed up first, next to the database
+    const { backupFile } = imported.body;
+    expect(path.dirname(backupFile)).toBe(backupDir());
+    expect(path.basename(backupFile)).toMatch(
+      /^notes-antes-da-importacao_.+\.db$/,
+    );
+    const backup = new DatabaseSync(backupFile, { readOnly: true });
+    expect(backup.prepare("SELECT title FROM notes").all()).toEqual([
+      { title: "Local" },
+    ]);
+    backup.close();
+  });
+
+  it("keeps the imported data after a restart", async () => {
+    await createNote({ title: "Exportada" });
+    const exported = await exportDatabase();
+    await request("POST", "/api/notes", { title: "Local" });
+    await upload("/api/database/import", exported.data);
+    await stopServer();
+    await startServer();
+    expect(await listTitles()).toEqual(["Exportada"]);
+  });
+
+  it("keeps every backup", async () => {
+    const exported = await exportDatabase();
+    const first = await upload("/api/database/import", exported.data);
+    const second = await upload("/api/database/import", exported.data);
+    expect(first.body.backupFile).not.toBe(second.body.backupFile);
+    expect(fs.readdirSync(backupDir())).toHaveLength(2);
+  });
+
+  it("tells what an import would bring, changing nothing", async () => {
+    await createContent();
+    const exported = await exportDatabase();
+    await createNote({ title: "Local" });
+
+    expect(await upload("/api/database/inspect", exported.data)).toEqual({
+      status: 200,
+      body: {
+        imported: { noteCount: 1, folderCount: 1 },
+        current: { noteCount: 2, folderCount: 1 },
+      },
+    });
+    expect(await listTitles()).toEqual(["Local", "Plano"]);
+    expect(fs.existsSync(backupDir())).toBe(false);
+  });
+
+  it("imports databases of older versions", async () => {
+    const old = createDatabaseFile(`
+      CREATE TABLE notes (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
+        elements TEXT NOT NULL DEFAULT '[]', app_state TEXT NOT NULL DEFAULT '{}',
+        thumbnail BLOB, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      );
+      INSERT INTO notes (id, title, elements, created_at, updated_at)
+        VALUES ('old', 'Antiga', '[{"id":"t","type":"text","text":"tesouro"}]', 1, 1);
+    `);
+    expect(await upload("/api/database/import", old)).toMatchObject({
+      status: 200,
+      body: { imported: { noteCount: 1, folderCount: 0 } },
+    });
+    expect((await request("GET", "/api/notes/old")).body).toMatchObject({
+      title: "Antiga",
+      folderId: null,
+      isFavorite: false,
+      needsThumbnail: true,
+    });
+    expect(
+      (await request("GET", "/api/notes/search?q=tesouro")).body,
+    ).toHaveLength(1);
+  });
+
+  it("imports a copy of the app's own database file (WAL mode)", async () => {
+    const copy = createDatabaseFile(
+      `CREATE TABLE notes (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
+        elements TEXT NOT NULL DEFAULT '[]', app_state TEXT NOT NULL DEFAULT '{}',
+        thumbnail BLOB, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      );
+      INSERT INTO notes (id, title, created_at, updated_at)
+        VALUES ('copied', 'Copiada', 1, 1);`,
+      "WAL",
+    );
+    expect((await upload("/api/database/import", copy)).status).toBe(200);
+    expect(await listTitles()).toEqual(["Copiada"]);
+  });
+
+  it("refuses files that aren't notes databases, changing nothing", async () => {
+    await createNote({ title: "Local" });
+    const exported = await exportDatabase();
+
+    for (const action of ["inspect", "import"]) {
+      expect(await upload(`/api/database/${action}`, "not a database")).toEqual(
+        { status: 400, body: { error: "not a SQLite database" } },
+      );
+      expect(
+        await upload(
+          `/api/database/${action}`,
+          createDatabaseFile("CREATE TABLE other (id TEXT)"),
+        ),
+      ).toEqual({ status: 400, body: { error: "not a notes database" } });
+      // cut short, e.g. a download that didn't finish
+      const truncated = await upload(
+        `/api/database/${action}`,
+        exported.data.subarray(0, 4096),
+      );
+      expect(truncated.status).toBe(400);
+      expect(await upload(`/api/database/${action}`, new Uint8Array())).toEqual(
+        { status: 400, body: { error: "empty body" } },
+      );
+    }
+
+    expect(await listTitles()).toEqual(["Local"]);
+    expect(fs.existsSync(backupDir())).toBe(false);
+  });
+
+  it("answers unknown methods and actions", async () => {
+    expect((await request("POST", "/api/database/export")).status).toBe(405);
+    expect((await request("GET", "/api/database/import")).status).toBe(405);
+    expect((await request("GET", "/api/database/inspect")).status).toBe(405);
+    expect((await request("GET", "/api/database")).status).toBe(404);
+    expect((await request("GET", "/api/database/other")).status).toBe(404);
+    expect((await request("GET", "/api/database/export/x")).status).toBe(404);
+  });
+});
+
 describe("notes API: concurrent changes", () => {
   it("refuses changes made on an outdated version of the note", async () => {
     const note = await createNote({ title: "Shared" });
