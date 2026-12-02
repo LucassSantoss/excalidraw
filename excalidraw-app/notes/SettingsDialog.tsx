@@ -3,8 +3,20 @@ import { useEffect, useRef, useState } from "react";
 
 import { downloadIcon, uploadIcon } from "./icons";
 import { ApiError, databaseApi } from "./notesApi";
+import {
+  checkShortcut,
+  formatShortcut,
+  getDefaultSearchShortcut,
+  isDefaultSearchShortcut,
+  setSearchShortcut,
+  SHORTCUT_RECORDER_ATTRIBUTE,
+  shortcutFromEvent,
+  useSearchShortcut,
+} from "./searchShortcut";
 
 import "./SettingsDialog.scss";
+
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import type { DatabaseSummary } from "./notesApi";
 
@@ -46,6 +58,143 @@ const saveBlob = (blob: Blob, fileName: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+/**
+ * The shortcut opening the quick search: click, then press the new one (Esc
+ * cancels). Saved at once, on this computer.
+ */
+const SearchShortcutSection = () => {
+  const shortcut = useSearchShortcut();
+  const [isRecording, setIsRecording] = useState(false);
+  // the modifiers held while recording, shown until a key completes them
+  const [pressed, setPressed] = useState("");
+  const [message, setMessage] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
+
+  const stopRecording = () => {
+    setIsRecording(false);
+    setPressed("");
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!isRecording) {
+      return;
+    }
+    const native = event.nativeEvent;
+    const noModifier =
+      !native.metaKey && !native.ctrlKey && !native.altKey && !native.shiftKey;
+    if (native.key === "Tab" && noModifier) {
+      // leaves the field (and with it, the recording)
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (native.key === "Escape" && noModifier) {
+      stopRecording();
+      return;
+    }
+    const recorded = shortcutFromEvent(native);
+    if (!recorded) {
+      setMessage({
+        text: "Use uma letra, um número, um símbolo ou uma tecla F.",
+        isError: true,
+      });
+      return;
+    }
+    if (recorded.code === null) {
+      setPressed(formatShortcut(recorded));
+      return;
+    }
+    const newShortcut = { ...recorded, code: recorded.code };
+    const check = checkShortcut(newShortcut);
+    stopRecording();
+    if (!check.valid) {
+      setMessage({ text: check.error, isError: true });
+      return;
+    }
+    setSearchShortcut(
+      isDefaultSearchShortcut(newShortcut) ? null : newShortcut,
+    );
+    setMessage({
+      text: `Atalho salvo: ${formatShortcut(newShortcut)}.${
+        check.warning ? ` ${check.warning}` : ""
+      }`,
+    });
+  };
+
+  const defaultLabel = formatShortcut(getDefaultSearchShortcut());
+
+  return (
+    <section className="notes-settings__section">
+      <h3>Atalho da busca</h3>
+      <p>
+        Abre a busca em todas as notas, da galeria ou de dentro de uma nota.
+      </p>
+      <div className="notes-settings__buttons">
+        <button
+          type="button"
+          className={clsx("notes-settings__shortcut", {
+            "notes-settings__shortcut--recording": isRecording,
+          })}
+          {...{ [SHORTCUT_RECORDER_ATTRIBUTE]: "" }}
+          aria-label={
+            isRecording
+              ? "Pressione o novo atalho da busca (Esc cancela)"
+              : `Atalho da busca: ${formatShortcut(
+                  shortcut,
+                )}. Clique para alterar`
+          }
+          title={
+            isRecording ? "Esc cancela" : "Clique e pressione o novo atalho"
+          }
+          onClick={() => {
+            if (isRecording) {
+              stopRecording();
+            } else {
+              setMessage(null);
+              setIsRecording(true);
+            }
+          }}
+          onKeyDown={onKeyDown}
+          onBlur={stopRecording}
+        >
+          {isRecording ? (
+            <span>
+              {pressed ? <kbd>{pressed}</kbd> : "Pressione o atalho…"}
+            </span>
+          ) : (
+            <>
+              <kbd>{formatShortcut(shortcut)}</kbd>
+              <span>Alterar</span>
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSearchShortcut(null);
+            setMessage({ text: `Atalho restaurado: ${defaultLabel}.` });
+          }}
+          disabled={isDefaultSearchShortcut(shortcut)}
+        >
+          Voltar ao padrão ({defaultLabel})
+        </button>
+      </div>
+      {message && (
+        <p
+          role="status"
+          className={clsx("notes-settings__message", {
+            "notes-settings__message--error": message.isError,
+          })}
+        >
+          {message.text}
+        </p>
+      )}
+    </section>
+  );
+};
+
 type View =
   | { type: "main" }
   | {
@@ -58,10 +207,10 @@ type View =
   | { type: "done"; imported: DatabaseSummary; backupFile: string };
 
 /**
- * The app's settings, opened from the gallery: for now, exporting all the
- * notes as a backup file (the SQLite database) and importing one, e.g. on
- * another computer. Importing replaces every note, after the server saved a
- * backup of them.
+ * The app's settings, opened from the gallery: the quick search's shortcut,
+ * and exporting all the notes as a backup file (the SQLite database) and
+ * importing one, e.g. on another computer. Importing replaces every note,
+ * after the server saved a backup of them.
  */
 export const SettingsDialog = ({
   onClose,
@@ -154,6 +303,7 @@ export const SettingsDialog = ({
       {view.type === "main" && (
         <>
           <h2>Configurações</h2>
+          <SearchShortcutSection />
           <section className="notes-settings__section">
             <h3>Backup das notas</h3>
             <p>

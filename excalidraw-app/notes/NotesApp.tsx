@@ -9,7 +9,11 @@ import "../index.scss";
 
 import { NoteEditor } from "./NoteEditor";
 import { NotesGallery } from "./NotesGallery";
-import { isQuickSearchShortcut, QuickSearch } from "./QuickSearch";
+import { QuickSearch } from "./QuickSearch";
+import {
+  isSearchShortcutEvent,
+  SHORTCUT_RECORDER_ATTRIBUTE,
+} from "./searchShortcut";
 
 // the original excalidraw.com app, still used for `#json=` / `#room=` links
 const ExcalidrawApp = lazy(() => import("../App"));
@@ -64,14 +68,21 @@ export const NotesApp = () => {
 
   const openGallery = useCallback(() => navigate({ note: null }), []);
 
-  // Cmd+O (macOS) / Ctrl+O: search every note, from the gallery or a note.
-  // Captured before the editor, where it would open a file
+  // Cmd+O (macOS) / Ctrl+O, or the shortcut chosen in the settings: search
+  // every note, from the gallery or a note. Captured before the editor, where
+  // Cmd+O would open a file (and the chosen one may be an editor shortcut)
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const openSearch = useCallback(() => setIsSearchOpen(true), []);
   const { editorTheme } = useHandleAppTheme();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isQuickSearchShortcut(event)) {
+      if (
+        isSearchShortcutEvent(event) &&
+        // recording a new shortcut in the settings
+        !(event.target as Element | null)?.closest?.(
+          `[${SHORTCUT_RECORDER_ATTRIBUTE}]`,
+        )
+      ) {
         event.preventDefault();
         event.stopImmediatePropagation();
         setIsSearchOpen(true);

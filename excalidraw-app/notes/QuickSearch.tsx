@@ -1,4 +1,3 @@
-import { isDarwin } from "@excalidraw/common";
 import { searchIcon } from "@excalidraw/excalidraw/components/icons";
 import clsx from "clsx";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -6,6 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { getDailyNoteTitle, isTodayQuery, toISODate } from "./dailyNotes";
 import { calendarIcon, folderIcon, starIcon } from "./icons";
 import { foldersApi, notesApi } from "./notesApi";
+import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 
 import "./QuickSearch.scss";
 
@@ -23,15 +23,6 @@ type Item =
 const getItemKey = (item: Item) =>
   item.type === "today" ? "today" : item.result.id;
 
-/** the shortcut opening the quick search: Cmd+O on macOS, Ctrl+O elsewhere */
-export const QUICK_SEARCH_SHORTCUT = isDarwin ? "⌘O" : "Ctrl+O";
-
-export const isQuickSearchShortcut = (event: KeyboardEvent) =>
-  event.key.toLowerCase() === "o" &&
-  (isDarwin ? event.metaKey : event.ctrlKey) &&
-  !event.shiftKey &&
-  !event.altKey;
-
 /**
  * Spotlight-like search across every note, by title and by the text written
  * in the drawings: mouse or arrow keys to pick a note, Enter to open it.
@@ -45,6 +36,7 @@ export const QuickSearch = ({
   onOpenNote: (note: NoteSummary) => void;
   onClose: () => void;
 }) => {
+  const searchShortcut = formatShortcut(useSearchShortcut());
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Item[] | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -261,7 +253,7 @@ export const QuickSearch = ({
             <kbd>Enter</kbd> abrir
           </span>
           <span>
-            <kbd>{QUICK_SEARCH_SHORTCUT}</kbd> buscar de qualquer lugar
+            <kbd>{searchShortcut}</kbd> buscar de qualquer lugar
           </span>
         </div>
       </div>
