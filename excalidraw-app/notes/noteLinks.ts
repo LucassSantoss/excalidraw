@@ -5,11 +5,14 @@ import type {
   ExcalidrawTextElement,
 } from "@excalidraw/element/types";
 
+import { findElementTextUrls } from "./textUrls";
+
 import type { NoteSummary } from "./notesApi";
 
 /**
  * Links between notes: `@Note title` (or `@note-title`) written in a text of
- * a drawing links to that note. The editor draws it as a link (see
+ * a drawing links to that note (web addresses written there are links too,
+ * see `textUrls.ts`). The editor draws it as a link (see
  * `textLinks.ts` in `@excalidraw/element`), and Cmd+click (macOS) or
  * Ctrl+click opens the note.
  *
@@ -318,6 +321,63 @@ export const getElementNoteMentions = (element: ExcalidrawTextElement) => {
   return mentions;
 };
 
+/** a link in a text of a drawing: to a note, or a web address */
+export type TextLink =
+  | { kind: "note"; start: number; end: number; mention: NoteMention }
+  | { kind: "url"; start: number; end: number; url: string };
+
+const textLinkCache = new WeakMap<
+  ExcalidrawElement,
+  { version: number; index: NoteLinkIndex; links: TextLink[] }
+>();
+
+/**
+ * The links in a text element, sorted: its web addresses, and its links to
+ * notes outside them (`https://example.com/@ideias` is one address). Cached
+ * per element version.
+ */
+export const getElementTextLinks = (
+  element: ExcalidrawTextElement,
+): TextLink[] => {
+  const cached = textLinkCache.get(element);
+  if (
+    cached &&
+    cached.version === element.version &&
+    cached.index === currentIndex
+  ) {
+    return cached.links;
+  }
+  const urls = findElementTextUrls(element);
+  const links: TextLink[] = urls.map(({ start, end, url }) => ({
+    kind: "url",
+    start,
+    end,
+    url,
+  }));
+  for (const mention of getElementNoteMentions(element)) {
+    if (
+      !urls.some((url) => mention.start < url.end && url.start < mention.end)
+    ) {
+      links.push({
+        kind: "note",
+        start: mention.start,
+        end: mention.end,
+        mention,
+      });
+    }
+  }
+  links.sort((a, b) => a.start - b.start);
+  textLinkCache.set(element, {
+    version: element.version,
+    index: currentIndex,
+    links,
+  });
+  return links;
+};
+
+// web addresses are links before the notes are known too
+setTextLinkResolver(getElementTextLinks);
+
 export const noteLinkStore = {
   getIndex: () => currentIndex,
   getNotes: () => [...currentIndex.notes.values()],
@@ -332,7 +392,7 @@ export const noteLinkStore = {
     }
     currentSignature = signature;
     currentIndex = createNoteLinkIndex(notes);
-    setTextLinkResolver((element) => getElementNoteMentions(element));
+    setTextLinkResolver(getElementTextLinks);
     listeners.forEach((listener) => listener());
     return true;
   },

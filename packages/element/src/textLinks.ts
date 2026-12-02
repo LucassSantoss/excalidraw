@@ -10,7 +10,9 @@ import type { ExcalidrawTextElement } from "./types";
  *
  * The editor doesn't know what they point to: the host app registers a
  * resolver that finds them in each text element, and handles clicks on them
- * itself (`getTextLinkRects` tells where each one is drawn).
+ * itself (`getTextLinkRects` tells where each one is drawn). The resolver is
+ * called for every text element drawn, so it should be quick (e.g. cache
+ * its result per element version).
  */
 
 /** a part of a text element's `text` (line breaks normalized to `\n`),
@@ -61,7 +63,7 @@ export const normalizeTextLinkText = (text: string) =>
 export const getTextLinkRanges = (
   element: ExcalidrawTextElement,
 ): TextLinkRange[] => {
-  if (!resolver || !element.text.includes("@")) {
+  if (!resolver || !element.text) {
     return [];
   }
   const text = normalizeTextLinkText(element.text);

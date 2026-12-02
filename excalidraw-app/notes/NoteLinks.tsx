@@ -13,7 +13,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { foldersApi } from "./notesApi";
 import {
-  getElementNoteMentions,
+  getElementTextLinks,
   getNoteLinkRefs,
   NOTE_LINKS_CUSTOM_DATA_KEY,
   noteLinkStore,
@@ -23,7 +23,14 @@ import {
 
 import "./NoteLinks.scss";
 
-import type { NoteLinkRef, NoteLinkTarget, NoteMention } from "./noteLinks";
+import { openInBrowser } from "./textUrls";
+
+import type {
+  NoteLinkRef,
+  NoteLinkTarget,
+  NoteMention,
+  TextLink,
+} from "./noteLinks";
 
 export const NOTE_LINK_MODIFIER_LABEL = isDarwin ? "⌘" : "Ctrl";
 
@@ -40,12 +47,13 @@ const isEditorCanvas = (
   target.classList.contains("interactive") &&
   !!container?.contains(target);
 
-/** the link to a note drawn at the given point of the window, if any */
-const getMentionAtPoint = (
+/** the link (to a note, or a web address) drawn at the given point of the
+ * window, if any */
+const getTextLinkAtWindowPoint = (
   api: ExcalidrawImperativeAPI,
   clientX: number,
   clientY: number,
-): { mention: NoteMention; element: ExcalidrawTextElement } | null => {
+): { link: TextLink; element: ExcalidrawTextElement } | null => {
   const appState = api.getAppState();
   const zoom = appState.zoom.value;
   const point = {
@@ -57,22 +65,28 @@ const getMentionAtPoint = (
     const element = elements[index];
     if (
       !isTextElement(element) ||
-      !element.text.includes("@") ||
-      element.id === appState.editingTextElement?.id
+      element.id === appState.editingTextElement?.id ||
+      !getElementTextLinks(element).length
     ) {
       continue;
     }
     const hit = getTextLinkAtPoint(element, point, 2 / zoom);
     if (hit) {
-      const mention = getElementNoteMentions(element).find(
+      const link = getElementTextLinks(element).find(
         (candidate) => candidate.start === hit.range.start,
       );
-      if (mention) {
-        return { mention, element };
+      if (link) {
+        return { link, element };
       }
     }
   }
   return null;
+};
+
+/** `github.com/excalidraw/excalidraw`: the address, shorter */
+const shortenUrl = (url: string) => {
+  const shown = url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+  return shown.length > 40 ? `${shown.slice(0, 39)}…` : shown;
 };
 
 const describeMention = (mention: NoteMention) =>
@@ -80,10 +94,18 @@ const describeMention = (mention: NoteMention) =>
     ? `${mention.notes.length} notas se chamam “${mention.notes[0].title}”: ${NOTE_LINK_MODIFIER_LABEL}+clique para escolher`
     : `${NOTE_LINK_MODIFIER_LABEL}+clique para abrir “${mention.notes[0].title}”`;
 
+const describeTextLink = (link: TextLink) =>
+  link.kind === "url"
+    ? `${NOTE_LINK_MODIFIER_LABEL}+clique para abrir no navegador: ${shortenUrl(
+        link.url,
+      )}`
+    : describeMention(link.mention);
+
 /**
  * Cmd+click (macOS) or Ctrl+click on a link to a note opens it (or, when
- * several notes have that title, the search for it). Hovering a link tells
- * so; holding the key makes the pointer a hand.
+ * several notes have that title, the search for it); on a web address, opens
+ * it in the browser. Hovering a link tells so; holding the key makes the
+ * pointer a hand.
  */
 export const useNoteLinkClicks = ({
   api,
@@ -98,7 +120,7 @@ export const useNoteLinkClicks = ({
   onOpenSearch: (query: string) => void;
 }) => {
   const [hover, setHover] = useState<{
-    mention: NoteMention;
+    link: TextLink;
     x: number;
     y: number;
     isModifierPressed: boolean;
@@ -126,12 +148,12 @@ export const useNoteLinkClicks = ({
             document.elementFromPoint(lastPointer.x, lastPointer.y),
             container,
           )
-            ? getMentionAtPoint(api, lastPointer.x, lastPointer.y)
+            ? getTextLinkAtWindowPoint(api, lastPointer.x, lastPointer.y)
             : null;
         setHover((current) =>
           found
             ? {
-                mention: found.mention,
+                link: found.link,
                 x: lastPointer!.x,
                 y: lastPointer!.y,
                 isModifierPressed,
@@ -163,7 +185,7 @@ export const useNoteLinkClicks = ({
       ) {
         return;
       }
-      const found = getMentionAtPoint(api, event.clientX, event.clientY);
+      const found = getTextLinkAtWindowPoint(api, event.clientX, event.clientY);
       if (!found) {
         return;
       }
@@ -171,7 +193,12 @@ export const useNoteLinkClicks = ({
       event.preventDefault();
       event.stopImmediatePropagation();
       setHover(null);
-      const notes = found.mention.notes
+      if (found.link.kind === "url") {
+        openInBrowser(found.link.url);
+        return;
+      }
+      const { mention } = found.link;
+      const notes = mention.notes
         .map((note) => noteLinkStore.getIndex().notes.get(note.id))
         .filter((note): note is NoteLinkTarget => !!note);
       if (notes.length === 1) {
@@ -180,7 +207,7 @@ export const useNoteLinkClicks = ({
         callbacksRef.current.onOpenSearch(notes[0].title);
       } else {
         api.setToast({
-          message: `A nota “${found.mention.label}” não existe mais.`,
+          message: `A nota “${mention.label}” não existe mais.`,
           closable: true,
           duration: 4000,
         });
@@ -192,7 +219,7 @@ export const useNoteLinkClicks = ({
       if (
         event.ctrlKey &&
         isEditorCanvas(event.target, container) &&
-        getMentionAtPoint(api, event.clientX, event.clientY)
+        getTextLinkAtWindowPoint(api, event.clientX, event.clientY)
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -245,7 +272,7 @@ export const NoteLinkHoverTooltip = ({
       role="tooltip"
       style={{ left: hover.x + 12, top: hover.y + 18 }}
     >
-      {describeMention(hover.mention)}
+      {describeTextLink(hover.link)}
     </div>
   ) : null;
 

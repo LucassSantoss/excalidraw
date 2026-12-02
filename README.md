@@ -8,6 +8,7 @@ Fork do [Excalidraw](https://github.com/excalidraw/excalidraw) com uma **galeria
 - **Favoritas**: a estrela no canto do card favorita a nota. As favoritas aparecem primeiro em todas as listas e também na pasta fixa **Favoritas**, que reúne as de todas as pastas (arrastar uma nota até ela também favorita) e só aparece enquanto houver alguma
 - **Nota diária**: o botão "Nota de hoje" (ou "hoje" na busca rápida) cria (ou reabre) a nota do dia, com um título como "Sexta-feira, 23 de outubro de 2026", na pasta fixa **Notas Diárias**. Essa pasta só aceita notas diárias; as outras notas ficam nas demais pastas. Ela some da galeria quando fica vazia e volta com a próxima nota do dia
 - **Links entre notas**: escreva `@` num texto do desenho e escolha uma nota na lista (ou digite o título, como `@Reunião semanal`, ou `@reuniao-semanal`). O link aparece azul e sublinhado; `Cmd+clique` (ou `Ctrl+clique`) abre a nota. Um link escolhido na lista continua funcionando se a nota for renomeada. Se duas notas têm o mesmo título, o clique abre a busca para escolher; se a nota for excluída, o texto volta a ser normal
+- **Endereços da web nas notas**: um endereço escrito ou colado num texto (`https://…`, `http://…` ou `www.…`) aparece azul e sublinhado, e `Cmd+clique` (ou `Ctrl+clique`) abre no navegador padrão. O ícone de link de uma forma (`Cmd+K`) também abre no navegador. O app só abre endereços `http` e `https`
 - **Voltar e avançar** entre as notas abertas, como num navegador: `Cmd+Shift+[` e `Cmd+Shift+]` (`Ctrl+Alt+[` e `Ctrl+Alt+]` no Windows e no Linux), ou as setas ← → no topo da nota e da galeria, voltam para a nota ou a tela anterior e avançam de novo, valendo para links, busca e galeria. Os atalhos podem ser trocados por outras teclas ou pelos botões laterais do mouse em **Configurações**. Uma nota excluída nesse meio-tempo é pulada
 - **Salvamento automático** no SQLite enquanto você desenha, incluindo imagens coladas. Se a mesma nota for alterada em outro lugar (outra janela ou a API), o editor avisa e oferece recarregar, salvar como cópia ou manter a sua versão
 - **Apresentação** (menu `⋯` da barra de ferramentas): mostra os frames do desenho como slides, em tela cheia, a partir do slide em que você está. Em **Organizar slides**, arraste os slides para mudar a ordem ou exporte tudo como PDF
@@ -87,7 +88,7 @@ O fork mexe em alguns arquivos do editor (`packages/excalidraw/`), e é neles qu
 - `components/ColorPicker/` e `components/TopPicksDnD/TopPicksContextMenu.tsx`: cores padrão
 - `components/App.viewport.ts` (`cancelTransition` público), `components/icons.tsx`, `index.tsx` e `types.ts` (props `colorTopPicksDefaults` e `onColorTopPicksDefaultsChange`)
 - `locales/en.json` e `locales/pt-BR.json`: textos novos
-- `packages/element/src/renderElement.ts` (desenho dos links dentro dos textos) e `packages/element/src/textLinks.ts` (código só do fork): links entre notas
+- `packages/element/src/renderElement.ts` (desenho dos links dentro dos textos) e `packages/element/src/textLinks.ts` (código só do fork): links entre notas e endereços da web escritos nos textos
 - Fora do editor: `excalidraw-app/vite.config.mts` (a API de notas no servidor do Vite) e `excalidraw-app/index.tsx`
 
 ## Integração contínua

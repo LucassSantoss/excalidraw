@@ -67,6 +67,17 @@ const startServer = async () => {
 
 const isAppURL = (url: string) => url.startsWith(`${appURL}/`);
 
+/** what opens in the default browser: web pages only (not `file:`,
+ * `about:blank` or another app's scheme) */
+const isWebURL = (url: string) => {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 const createWindow = () => {
   const window = new BrowserWindow({
     width: 1400,
@@ -120,9 +131,10 @@ const createWindow = () => {
     });
   });
 
-  // links (e.g. on canvas elements, help dialog) open in the default browser
+  // links (e.g. in texts or on canvas elements, help dialog) open in the
+  // default browser
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (!isAppURL(url)) {
+    if (!isAppURL(url) && isWebURL(url)) {
       shell.openExternal(url);
     }
     return { action: "deny" };
@@ -130,7 +142,9 @@ const createWindow = () => {
   window.webContents.on("will-navigate", (event, url) => {
     if (!isAppURL(url)) {
       event.preventDefault();
-      shell.openExternal(url);
+      if (isWebURL(url)) {
+        shell.openExternal(url);
+      }
     }
   });
 

@@ -8,6 +8,7 @@ import {
   useExcalidrawAPI,
   useHandleLibrary,
 } from "@excalidraw/excalidraw";
+import { isLocalLink } from "@excalidraw/common";
 import { clearAppStateForLocalStorage } from "@excalidraw/excalidraw/appState";
 import { gridIcon, searchIcon } from "@excalidraw/excalidraw/components/icons";
 import clsx from "clsx";
@@ -40,6 +41,7 @@ import { noteLinkStore } from "./noteLinks";
 import { colorDefaultsApi, isConflictError, notesApi } from "./notesApi";
 
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
+import { openInBrowser, toWebUrl } from "./textUrls";
 import { renderThumbnail } from "./thumbnail";
 
 import "./NoteEditor.scss";
@@ -688,6 +690,20 @@ export const NoteEditor = ({
         UIOptions={{ canvasActions: { toggleTheme: true } }}
         autoFocus={true}
         handleKeyboardGlobally={true}
+        onLinkOpen={(element, event) => {
+          // the link of an element (its link icon, or the link shown when
+          // it's selected): a web address opens in the browser (the editor
+          // would open a blank window and only then go to the address, which
+          // the desktop app can't open)
+          const url =
+            element.link && !isLocalLink(element.link)
+              ? toWebUrl(element.link)
+              : null;
+          if (url) {
+            event.preventDefault();
+            openInBrowser(url);
+          }
+        }}
         renderTopRightUI={(isMobile) => (
           <div className="note-editor__top-right">
             {!isMobile && (

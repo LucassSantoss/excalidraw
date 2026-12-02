@@ -35,7 +35,7 @@ describe("getTextLinkRanges", () => {
     expect(getTextLinkRanges(textElement("@a"))).toEqual([]);
   });
 
-  it("skips texts without @ and drops invalid or overlapping ranges", () => {
+  it("skips empty texts and drops invalid or overlapping ranges", () => {
     const resolver = vi.fn(() => [
       { start: 5, end: 8 },
       { start: 0, end: 3 },
@@ -44,7 +44,7 @@ describe("getTextLinkRanges", () => {
       { start: 4, end: 4 },
     ]);
     setTextLinkResolver(resolver);
-    expect(getTextLinkRanges(textElement("no links"))).toEqual([]);
+    expect(getTextLinkRanges(textElement(""))).toEqual([]);
     expect(resolver).not.toHaveBeenCalled();
     // "@ab @cd" is 7 long: [5, 8) and [6, 99) end past it
     expect(getTextLinkRanges(textElement("@ab @cd"))).toEqual([
