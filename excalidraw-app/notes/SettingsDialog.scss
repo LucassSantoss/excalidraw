@@ -1,0 +1,83 @@
+// rendered inside `.notes-gallery`, so it inherits its theme variables
+.notes-settings {
+  width: min(32rem, calc(100vw - 2rem));
+
+  p + p {
+    margin-top: 0.75rem;
+  }
+
+  &__section {
+    padding-top: 0.25rem;
+
+    h3 {
+      margin: 0 0 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--notes-text-muted);
+    }
+
+    p {
+      margin: 0;
+    }
+  }
+
+  &__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1rem 0;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      height: 2.5rem;
+      padding: 0 1rem;
+      border: 1px solid var(--notes-border);
+      border-radius: 0.5rem;
+      background: var(--notes-bg);
+      font-weight: 600;
+
+      &:hover:not(:disabled) {
+        border-color: var(--notes-primary);
+        color: var(--notes-primary);
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: progress;
+      }
+    }
+  }
+
+  &__hint {
+    font-size: 0.9rem;
+  }
+
+  &__message {
+    margin-top: 0.75rem !important;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--notes-drop-bg);
+    color: var(--notes-text) !important;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+
+    &--error {
+      background: rgba(219, 105, 101, 0.15);
+    }
+  }
+
+  &__path {
+    display: block;
+    margin: 0.5rem 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--notes-bg);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+}

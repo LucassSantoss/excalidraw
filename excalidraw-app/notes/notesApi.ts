@@ -82,7 +82,9 @@ export const isConflictError = (error: unknown) =>
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers:
+      init?.headers ??
+      (init?.body ? { "Content-Type": "application/json" } : undefined),
   });
   if (!response.ok) {
     const { error } = await response
@@ -193,4 +195,51 @@ export const colorDefaultsApi = {
       method: "PUT",
       body: JSON.stringify({ defaults }),
     }),
+};
+
+/** how much a notes database holds */
+export type DatabaseSummary = { noteCount: number; folderCount: number };
+
+const sendFile = <T>(path: string, file: Blob) =>
+  request<T>(path, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": "application/octet-stream" },
+  });
+
+/**
+ * The whole database (notes, folders, library, default colors) as a SQLite
+ * file: a backup, or to move the notes to another computer
+ */
+export const databaseApi = {
+  /** a snapshot of the database, with its suggested file name */
+  export: async () => {
+    const response = await fetch(`${API_URL}/database/export`);
+    if (!response.ok) {
+      const { error } = await response
+        .json()
+        .catch(() => ({ error: response.statusText }));
+      throw new ApiError(response.status, error);
+    }
+    const fileName =
+      response.headers
+        .get("Content-Disposition")
+        ?.match(/filename="([^"]+)"/)?.[1] ?? "excalidraw-notes.db";
+    return { blob: await response.blob(), fileName };
+  },
+  /** what importing `file` would bring and replace (400 if it isn't a notes
+   * database); changes nothing */
+  inspect: (file: Blob) =>
+    sendFile<{ imported: DatabaseSummary; current: DatabaseSummary }>(
+      "/database/inspect",
+      file,
+    ),
+  /** replaces all the data by that of `file`, after backing it up on the
+   * server, in `backupFile` */
+  import: (file: Blob) =>
+    sendFile<{
+      imported: DatabaseSummary;
+      previous: DatabaseSummary;
+      backupFile: string;
+    }>("/database/import", file),
 };

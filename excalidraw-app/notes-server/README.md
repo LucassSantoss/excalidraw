@@ -69,6 +69,21 @@ A pasta de notas diárias (`kind: "daily"`) só aceita notas diárias e não pod
 
 A pasta **Favoritas** não existe no banco nem em `/api/folders`: a galeria lista nela as notas com `isFavorite` de todas as pastas, e a mostra só enquanto houver alguma.
 
+### Backup do banco (exportar e importar)
+
+| Método | Rota | Corpo | Resposta |
+| --- | --- | --- | --- |
+| GET | `/api/database/export` |  | o banco inteiro, um arquivo SQLite (`excalidraw-notes_AAAA-MM-DD_HH-MM-SS.db`) |
+| POST | `/api/database/inspect` | o arquivo `.db`, cru | `{ imported, current }`: quantas notas e pastas (`{ noteCount, folderCount }`) há no arquivo e no banco atual; não altera nada |
+| POST | `/api/database/import` | o arquivo `.db`, cru | `{ imported, previous, backupFile }`; substitui todos os dados |
+
+A galeria usa essas rotas no botão de engrenagem (**Configurações → Backup das notas**).
+
+- O export é uma cópia consistente (`VACUUM INTO`), com o que ainda está no WAL: um arquivo só, que pode ser aberto por qualquer cliente SQLite.
+- O import substitui tudo: notas (com imagens e miniaturas), pastas, biblioteca e cores padrão. Antes, grava uma cópia do banco atual em `backups/notes-antes-da-importacao_<data>.db`, na pasta do banco (no app de macOS, `~/Library/Application Support/Excalidraw Notes/backups/`), e devolve o caminho em `backupFile`. Para desfazer, importe essa cópia. As cópias não são apagadas.
+- O arquivo precisa ser um banco SQLite íntegro com a tabela `notes`; senão, 400 e nada muda. Bancos de versões antigas do app são migrados como na abertura, e uma cópia direta do `notes.db` (em modo WAL) também serve.
+- A troca é atômica: ou entram todos os dados do arquivo, ou nenhum. Um editor aberto em outra janela não vê a troca; feche as notas antes de importar.
+
 ## Organização do código
 
 ```

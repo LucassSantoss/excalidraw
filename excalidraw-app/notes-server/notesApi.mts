@@ -3,16 +3,20 @@
  * (see `README.md` for the routes and the code layout).
  *
  * Exposes a connect-style middleware handling `/api/notes/*`, `/api/folders/*`,
- * `/api/library` and `/api/color-defaults/*`, used by the Vite dev server
+ * `/api/library`, `/api/color-defaults/*` and `/api/database/*`, used by the Vite dev server
  * (`vite.config.mts`), the standalone production server (`server.mts`) and
  * the macOS app (`desktop/`).
  */
 
+import path from "node:path";
+
 import { createColorDefaultsService } from "./application/colorDefaultsService.mts";
+import { createDatabaseService } from "./application/databaseService.mts";
 import { createFoldersService } from "./application/foldersService.mts";
 import { createLibraryService } from "./application/libraryService.mts";
 import { createNotesService } from "./application/notesService.mts";
 import { createColorDefaultsRepository } from "./infrastructure/sqlite/colorDefaultsRepository.mts";
+import { createDatabaseFiles } from "./infrastructure/sqlite/databaseFiles.mts";
 import {
   createTransaction,
   openDatabase,
@@ -42,6 +46,11 @@ export const createNotesApi = (dbFile: string) => {
     colorDefaults: createColorDefaultsService({
       colorDefaults: createColorDefaultsRepository(db),
       transaction,
+    }),
+    database: createDatabaseService({
+      files: createDatabaseFiles(db, transaction),
+      // next to the database, e.g. in the macOS app's Application Support
+      backupDir: path.join(path.dirname(dbFile), "backups"),
     }),
   });
 };
