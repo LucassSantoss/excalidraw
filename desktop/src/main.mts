@@ -96,6 +96,18 @@ const createWindow = () => {
 
   window.once("ready-to-show", () => window.show());
 
+  /** saves the open note (scene and thumbnail, or a copy while in conflict),
+   * waiting at most `BEFORE_CLOSE_TIMEOUT_MS` */
+  const saveOpenNote = () => {
+    const saved = window.webContents
+      .executeJavaScript("window.excalidrawNotesBeforeClose?.()", true)
+      .catch((error) => console.error("failed to save the open note", error));
+    const timedOut = new Promise((resolve) =>
+      setTimeout(resolve, BEFORE_CLOSE_TIMEOUT_MS),
+    );
+    return Promise.race([saved, timedOut]);
+  };
+
   // Before closing (Cmd+W, Cmd+Q…), the open note saves its changes and
   // renders its thumbnail, while the page is still fully alive: once it
   // starts unloading, the images of the scene no longer load and the
@@ -111,13 +123,7 @@ const createWindow = () => {
       return;
     }
     isPreparingToClose = true;
-    const prepared = window.webContents
-      .executeJavaScript("window.excalidrawNotesBeforeClose?.()", true)
-      .catch((error) => console.error("failed to save before closing", error));
-    const timedOut = new Promise((resolve) =>
-      setTimeout(resolve, BEFORE_CLOSE_TIMEOUT_MS),
-    );
-    Promise.race([prepared, timedOut]).then(() => {
+    saveOpenNote().then(() => {
       isPreparingToClose = false;
       if (window.isDestroyed()) {
         return;
@@ -162,12 +168,52 @@ const createWindow = () => {
     }
   });
 
-  // The editor still blocks unloading if the note changed meanwhile (and
-  // starts saving it). Browsers would show a confirm dialog; here we give the
-  // save a moment and close again, which goes through once nothing is
-  // pending, or after a few tries whatever the page says.
+  // The editor blocks unloading while the open note has something to save
+  // (changes, its thumbnail, a conflict), and starts saving it. Browsers would
+  // show a confirm dialog instead.
+  //
+  // Reloading (Cmd+R in the app menu, e.g. to see changes made through the
+  // API): the note is saved first, then the page is reloaded again, which
+  // goes through once nothing is pending (or after a few tries whatever the
+  // page says). It must not close the window.
+  let reloadRetries = 0;
+  let isSavingToReload = false;
+  window.webContents.on("did-finish-load", () => {
+    reloadRetries = 0;
+  });
+  const reloadAfterSaving = (event: Electron.Event) => {
+    reloadRetries++;
+    if (reloadRetries > MAX_UNLOAD_RETRIES) {
+      console.warn("reloading the window although the page blocks it");
+      // ignores the page's `beforeunload`
+      event.preventDefault();
+      return;
+    }
+    // not preventing the event cancels this reload
+    if (isSavingToReload) {
+      return;
+    }
+    isSavingToReload = true;
+    saveOpenNote().then(() => {
+      isSavingToReload = false;
+      // closed meanwhile: closing saves the note on its own
+      if (window.isDestroyed() || isReadyToClose || isPreparingToClose) {
+        return;
+      }
+      window.webContents.reload();
+    });
+  };
+
+  // Closing: we give the save a moment and close again, which goes through
+  // once nothing is pending, or after a few tries whatever the page says.
   let unloadRetries = 0;
   window.webContents.on("will-prevent-unload", (event) => {
+    // the page only unloads to close the window once it's ready to (see
+    // `close`): anything else is a reload
+    if (!isReadyToClose) {
+      reloadAfterSaving(event);
+      return;
+    }
     unloadRetries++;
     if (unloadRetries > MAX_UNLOAD_RETRIES) {
       console.warn("closing the window although the page blocks it");
