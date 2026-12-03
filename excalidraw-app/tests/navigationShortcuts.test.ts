@@ -6,6 +6,7 @@ import {
   getNavigationActionForKey,
   getNavigationActionForMouseButton,
   getNavigationShortcut,
+  getSideMouseButtonForKey,
   NAVIGATION_SHORTCUT_STORAGE_KEYS,
   resetNavigationShortcutCache,
   setNavigationShortcut,
@@ -130,6 +131,74 @@ describe("navigation shortcuts", () => {
     resetNavigationShortcutCache();
     expect(getNavigationActionForMouseButton(4)).toBe("back");
     expect(getNavigationActionForMouseButton(3)).toBe("forward");
+  });
+
+  it("takes ⌘[ and ⌘] for the side buttons on the Mac (sent by mouse apps)", () => {
+    const meta = { metaKey: true };
+    expect(getSideMouseButtonForKey(keydown("BracketLeft", meta), true)).toBe(
+      3,
+    );
+    expect(getSideMouseButtonForKey(keydown("BracketRight", meta), true)).toBe(
+      4,
+    );
+    // not ⇧⌘[ (the default), nor ⌘[ off the Mac, nor [ alone
+    expect(
+      getSideMouseButtonForKey(
+        keydown("BracketLeft", { metaKey: true, shiftKey: true }),
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      getSideMouseButtonForKey(keydown("BracketLeft", meta), false),
+    ).toBeNull();
+    expect(getSideMouseButtonForKey(keydown("BracketLeft"), true)).toBeNull();
+    // the Back and Forward keys of some mice and keyboards, everywhere
+    for (const isMac of [true, false]) {
+      expect(getSideMouseButtonForKey(keydown("BrowserBack"), isMac)).toBe(3);
+      expect(getSideMouseButtonForKey(keydown("BrowserForward"), isMac)).toBe(
+        4,
+      );
+    }
+
+    // they go back and forward only when the side buttons do
+    expect(getNavigationActionForKey(keydown("BracketLeft", meta), true)).toBe(
+      null,
+    );
+    setNavigationShortcut("back", { mouseButton: 3 });
+    setNavigationShortcut("forward", { mouseButton: 4 });
+    expect(getNavigationActionForKey(keydown("BracketLeft", meta), true)).toBe(
+      "back",
+    );
+    expect(getNavigationActionForKey(keydown("BracketRight", meta), true)).toBe(
+      "forward",
+    );
+    expect(getNavigationActionForKey(keydown("BrowserBack"), false)).toBe(
+      "back",
+    );
+    // swapped buttons: ⌘[ is still the back button, now going forward
+    setNavigationShortcut("back", { mouseButton: 4 });
+    setNavigationShortcut("forward", { mouseButton: 3 });
+    expect(getNavigationActionForKey(keydown("BracketLeft", meta), true)).toBe(
+      "forward",
+    );
+  });
+
+  it("says on the Mac what ⌘[ and ⌘] did in the editor", () => {
+    expect(checkNavigationShortcut("back", { mouseButton: 3 }, true)).toEqual({
+      valid: true,
+      warning:
+        "⌘[, que apps de mouse como o Logi Options+ mandam no lugar do botão, também volta para a nota anterior (no editor, era enviar para trás).",
+    });
+    expect(
+      checkNavigationShortcut("forward", { mouseButton: 4 }, true),
+    ).toEqual({
+      valid: true,
+      warning:
+        "⌘], que apps de mouse como o Logi Options+ mandam no lugar do botão, também avança para a nota seguinte (no editor, era trazer para a frente).",
+    });
+    expect(checkNavigationShortcut("back", { mouseButton: 3 }, false)).toEqual({
+      valid: true,
+    });
   });
 
   it("ignores broken or unusable stored values", () => {

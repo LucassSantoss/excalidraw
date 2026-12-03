@@ -9,11 +9,14 @@ import {
   findShortcutConflict,
   formatNavigationShortcut,
   getDefaultNavigationShortcut,
+  getSideMouseButtonForKey,
+  getSideMouseButtonFromApp,
   isDefaultNavigationShortcut,
   isMouseShortcut,
   isSideMouseButton,
   NAVIGATION_ACTIONS,
   setNavigationShortcut,
+  SIDE_MOUSE_BUTTON_EVENT,
   useNavigationShortcut,
 } from "./navigationShortcuts";
 import { ApiError, databaseApi } from "./notesApi";
@@ -36,6 +39,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type {
   NavigationAction,
   NavigationShortcut,
+  SideMouseButton,
 } from "./navigationShortcuts";
 import type { DatabaseSummary } from "./notesApi";
 
@@ -144,6 +148,18 @@ const ShortcutRecorder = ({
     if (!isRecording) {
       return;
     }
+    const record = (button: SideMouseButton) => {
+      if (acceptsMouse) {
+        setIsRecording(false);
+        setPressed("");
+        onRecordRef.current({ mouseButton: button });
+      } else {
+        onMessageRef.current({
+          text: "Este atalho só pode ser do teclado.",
+          isError: true,
+        });
+      }
+    };
     const onMouse = (event: MouseEvent) => {
       if (!isSideMouseButton(event.button)) {
         return;
@@ -153,20 +169,18 @@ const ShortcutRecorder = ({
         // not on the pointer events: that would stop `mouseup`
         event.preventDefault();
       }
-      if (event.type !== "mouseup") {
-        return;
-      }
-      if (acceptsMouse) {
-        setIsRecording(false);
-        setPressed("");
-        onRecordRef.current({ mouseButton: event.button });
-      } else {
-        onMessageRef.current({
-          text: "Este atalho só pode ser do teclado.",
-          isError: true,
-        });
+      if (event.type === "mouseup") {
+        record(event.button);
       }
     };
+    // turned into a swipe by a mouse app (Mac Mouse Fix…) on the Mac
+    const onSideButtonFromApp = (event: Event) => {
+      const button = getSideMouseButtonFromApp(event);
+      if (button !== null) {
+        record(button);
+      }
+    };
+    window.addEventListener(SIDE_MOUSE_BUTTON_EVENT, onSideButtonFromApp);
     const types = [
       "pointerdown",
       "mousedown",
@@ -181,6 +195,7 @@ const ShortcutRecorder = ({
       for (const type of types) {
         window.removeEventListener(type, onMouse, { capture: true });
       }
+      window.removeEventListener(SIDE_MOUSE_BUTTON_EVENT, onSideButtonFromApp);
     };
   }, [isRecording, acceptsMouse]);
 
@@ -199,6 +214,13 @@ const ShortcutRecorder = ({
     event.stopPropagation();
     if (native.key === "Escape" && noModifier) {
       stopRecording();
+      return;
+    }
+    // on the Mac, mouse apps send ⌘[ or ⌘] in place of the side buttons
+    const sideButton = acceptsMouse ? getSideMouseButtonForKey(native) : null;
+    if (sideButton !== null) {
+      stopRecording();
+      onRecord({ mouseButton: sideButton });
       return;
     }
     const recorded = shortcutFromEvent(native);
