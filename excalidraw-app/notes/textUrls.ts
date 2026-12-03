@@ -2,7 +2,7 @@
  * Web addresses written in a text of a drawing (`https://…`, `http://…` or
  * `www.…`): the editor draws them as links, like the links between notes, and
  * Cmd+click (macOS) or Ctrl+click opens them in the browser (see
- * `NoteLinks.tsx`).
+ * `NoteLinkComponents.tsx`).
  */
 
 export type TextUrl = {
