@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import {
+  getDefaultNavigationShortcut,
   getNavigationShortcut,
+  listenToSideMouseButtonsFromApp,
   resetNavigationShortcutCache,
 } from "../notes/navigationShortcuts";
 import {
@@ -320,6 +322,38 @@ describe("SettingsDialog: going back and forward", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Atalho de voltar restaurado: Ctrl+Alt+[.",
     );
+  });
+
+  it("records the side button sent by the Mac app (a mouse app's swipe)", () => {
+    const stopListening = listenToSideMouseButtonsFromApp();
+    renderDialog();
+    fireEvent.click(recorder("voltar"));
+    act(() => window.excalidrawNotesSideButton?.(3));
+
+    expect(isRecordingShortcut()).toBe(false);
+    expect(recorder("voltar")).toHaveTextContent("Mouse: voltar");
+    expect(getNavigationShortcut("back")).toEqual({ mouseButton: 3 });
+
+    // not recording: nothing changes
+    act(() => window.excalidrawNotesSideButton?.(4));
+    expect(getNavigationShortcut("forward")).toEqual(
+      getDefaultNavigationShortcut("forward"),
+    );
+    stopListening();
+    expect(window.excalidrawNotesSideButton).toBeUndefined();
+  });
+
+  it("records the side button from the Back and Forward keys too", () => {
+    renderDialog();
+    fireEvent.click(recorder("avançar"));
+    fireEvent.keyDown(recorder("avançar"), {
+      key: "BrowserForward",
+      code: "BrowserForward",
+    });
+
+    expect(isRecordingShortcut()).toBe(false);
+    expect(recorder("avançar")).toHaveTextContent("Mouse: avançar");
+    expect(getNavigationShortcut("forward")).toEqual({ mouseButton: 4 });
   });
 
   it("swaps the two when one takes the other's shortcut", () => {

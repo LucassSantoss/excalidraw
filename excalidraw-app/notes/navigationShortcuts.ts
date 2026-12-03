@@ -54,6 +54,87 @@ export const isMouseShortcut = (
   shortcut: NavigationShortcut,
 ): shortcut is MouseShortcut => "mouseButton" in shortcut;
 
+/**
+ * The keys that stand for the side buttons: on the Mac, mouse apps (Logi
+ * Options+ and others) don't send the side buttons but the system's back and
+ * forward keys, ⌘[ and ⌘] (as in Safari, Chrome or the Finder). Some mice and
+ * keyboards also have Back and Forward keys of their own. These keys go back
+ * and forward when a side button is the shortcut, and pressing them while
+ * recording records the side button.
+ */
+export const getSideMouseButtonForKey = (
+  event: Pick<
+    KeyboardEvent,
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+  >,
+  isMac = isDarwin,
+): SideMouseButton | null => {
+  const noModifier =
+    !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+  if (noModifier && event.code === "BrowserBack") {
+    return MOUSE_BACK_BUTTON;
+  }
+  if (noModifier && event.code === "BrowserForward") {
+    return MOUSE_FORWARD_BUTTON;
+  }
+  if (
+    isMac &&
+    event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.shiftKey
+  ) {
+    if (event.code === "BracketLeft") {
+      return MOUSE_BACK_BUTTON;
+    }
+    if (event.code === "BracketRight") {
+      return MOUSE_FORWARD_BUTTON;
+    }
+  }
+  return null;
+};
+
+/**
+ * Mouse apps on the Mac, like Mac Mouse Fix, don't send the side buttons to
+ * the app either: they turn them into a "swipe between pages", which only the
+ * macOS app gets (the window's `swipe`), and passes on to the page by calling
+ * `window.excalidrawNotesSideButton(3 or 4)`. That sends this event on
+ * `window`, with the side button as `detail`, for the shortcut recorder and
+ * for going back and forward.
+ */
+export const SIDE_MOUSE_BUTTON_EVENT = "excalidraw-notes-side-button";
+
+declare global {
+  interface Window {
+    excalidrawNotesSideButton?: (button: number) => void;
+  }
+}
+
+/** lets the macOS app send the side buttons (see `SIDE_MOUSE_BUTTON_EVENT`) */
+export const listenToSideMouseButtonsFromApp = () => {
+  const send = (button: number) => {
+    if (isSideMouseButton(button)) {
+      window.dispatchEvent(
+        new CustomEvent(SIDE_MOUSE_BUTTON_EVENT, { detail: button }),
+      );
+    }
+  };
+  window.excalidrawNotesSideButton = send;
+  return () => {
+    if (window.excalidrawNotesSideButton === send) {
+      delete window.excalidrawNotesSideButton;
+    }
+  };
+};
+
+/** the side button sent by the macOS app, if the event is one */
+export const getSideMouseButtonFromApp = (event: Event) =>
+  event instanceof CustomEvent &&
+  typeof event.detail === "number" &&
+  isSideMouseButton(event.detail)
+    ? event.detail
+    : null;
+
 /** ⇧⌘[ and ⇧⌘] (Ctrl+Alt+[ and Ctrl+Alt+] on Windows and Linux) */
 export const getDefaultNavigationShortcut = (
   action: NavigationAction,
@@ -156,7 +237,30 @@ export const checkNavigationShortcut = (
   isMac = isDarwin,
 ): ShortcutCheck => {
   if (isMouseShortcut(shortcut)) {
-    return { valid: true };
+    if (!isMac) {
+      return { valid: true };
+    }
+    // ⌘[ or ⌘] stand for the button: say what they did in the editor
+    const keys = formatShortcut(
+      withCmd(
+        shortcut.mouseButton === MOUSE_BACK_BUTTON
+          ? "BracketLeft"
+          : "BracketRight",
+        {},
+        isMac,
+      ),
+      isMac,
+    );
+    return {
+      valid: true,
+      warning: `${keys}, que apps de mouse como o Logi Options+ mandam no lugar do botão, também ${
+        WARNING_ACTIONS[action]
+      } (no editor, era ${
+        shortcut.mouseButton === MOUSE_BACK_BUTTON
+          ? "enviar para trás"
+          : "trazer para a frente"
+      }).`,
+    };
   }
   return checkShortcut(shortcut, isMac, WARNING_ACTIONS[action]);
 };
@@ -175,6 +279,20 @@ const parseNavigationShortcut =
       isSideMouseButton(value.mouseButton)
     ) {
       return { mouseButton: value.mouseButton };
+    }
+    if (isShortcut(value)) {
+      // saved before ⌘[ and ⌘] stood for the side buttons (recorded from a
+      // mouse app): they're the side button now
+      const button = getSideMouseButtonForKey({
+        code: value.code,
+        metaKey: value.meta,
+        ctrlKey: value.ctrl,
+        altKey: value.alt,
+        shiftKey: value.shift,
+      });
+      if (button !== null) {
+        return { mouseButton: button };
+      }
     }
     if (
       isShortcut(value) &&
@@ -222,14 +340,25 @@ export const isDefaultNavigationShortcut = (
 // ----------------------------------------------------------------------------
 // matching
 
-/** the action the pressed keys go to, if any */
+/**
+ * The action the pressed keys go to, if any: the keys chosen in the settings,
+ * or the keys standing for a side button that was chosen (⌘[ and ⌘] on the
+ * Mac, sent by mouse apps in place of the side buttons).
+ */
 export const getNavigationActionForKey = (
   event: KeyboardEvent,
-): NavigationAction | null =>
-  NAVIGATION_ACTIONS.find((action) => {
+  isMac = isDarwin,
+): NavigationAction | null => {
+  const action = NAVIGATION_ACTIONS.find((action) => {
     const shortcut = getNavigationShortcut(action);
     return !isMouseShortcut(shortcut) && matchesShortcut(event, shortcut);
-  }) ?? null;
+  });
+  if (action) {
+    return action;
+  }
+  const button = getSideMouseButtonForKey(event, isMac);
+  return button === null ? null : getNavigationActionForMouseButton(button);
+};
 
 /** the action the pressed mouse button goes to, if any */
 export const getNavigationActionForMouseButton = (

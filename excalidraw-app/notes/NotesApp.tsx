@@ -10,7 +10,10 @@ import "../index.scss";
 import {
   getNavigationActionForKey,
   getNavigationActionForMouseButton,
+  getSideMouseButtonFromApp,
   isSideMouseButton,
+  listenToSideMouseButtonsFromApp,
+  SIDE_MOUSE_BUTTON_EVENT,
 } from "./navigationShortcuts";
 import { NoteEditor } from "./NoteEditor";
 import {
@@ -140,6 +143,19 @@ const useBackAndForwardShortcuts = () => {
         }
       }
     };
+    // a side button that a mouse app turned into a swipe (macOS app)
+    const onSideButtonFromApp = (event: Event) => {
+      const button = getSideMouseButtonFromApp(event);
+      if (button === null || isRecordingShortcut() || isDialogOpen()) {
+        return;
+      }
+      const action = getNavigationActionForMouseButton(button);
+      if (action) {
+        goBackOrForward(action);
+      }
+    };
+    const stopListeningToApp = listenToSideMouseButtonsFromApp();
+    window.addEventListener(SIDE_MOUSE_BUTTON_EVENT, onSideButtonFromApp);
     const mouseEvents = [
       "pointerdown",
       "mousedown",
@@ -156,6 +172,8 @@ const useBackAndForwardShortcuts = () => {
         window.removeEventListener(type, onMouse, { capture: true });
       }
       window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener(SIDE_MOUSE_BUTTON_EVENT, onSideButtonFromApp);
+      stopListeningToApp();
     };
   }, []);
 };

@@ -131,6 +131,20 @@ const createWindow = () => {
     });
   });
 
+  // Mouse apps on the Mac, like Mac Mouse Fix, turn the mouse's side buttons
+  // into a "swipe between pages", which the page never sees: it gets them as
+  // the side buttons (back is a swipe to the left), for going back and forward
+  // between notes and for choosing them as the shortcut in the settings
+  window.on("swipe", (_event, direction) => {
+    if (direction !== "left" && direction !== "right") {
+      return;
+    }
+    const button = direction === "left" ? 3 : 4;
+    window.webContents
+      .executeJavaScript(`window.excalidrawNotesSideButton?.(${button})`, true)
+      .catch((error) => console.error("failed to send the side button", error));
+  });
+
   // links (e.g. in texts or on canvas elements, help dialog) open in the
   // default browser
   window.webContents.setWindowOpenHandler(({ url }) => {
