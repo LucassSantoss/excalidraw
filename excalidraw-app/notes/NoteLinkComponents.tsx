@@ -21,7 +21,7 @@ import {
   suggestNotes,
 } from "./noteLinks";
 
-import "./NoteLinks.scss";
+import "./NoteLinkComponents.scss";
 
 import { openInBrowser } from "./textUrls";
 

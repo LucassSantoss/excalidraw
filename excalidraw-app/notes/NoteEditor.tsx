@@ -36,7 +36,7 @@ import {
   NoteLinkHoverTooltip,
   NoteLinkSuggestions,
   useNoteLinkClicks,
-} from "./NoteLinks";
+} from "./NoteLinkComponents";
 import { noteLinkStore } from "./noteLinks";
 import { colorDefaultsApi, isConflictError, notesApi } from "./notesApi";
 
