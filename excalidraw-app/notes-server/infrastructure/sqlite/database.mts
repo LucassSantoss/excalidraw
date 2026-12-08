@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { extractMentionSources } from "../../domain/backlinks.mts";
 import { DAILY_FOLDER_KIND } from "../../domain/folders.mts";
 import { extractNoteText } from "../../domain/search.mts";
 
@@ -97,6 +98,23 @@ export const openDatabase = (dbFile: string) => {
       .prepare(`SELECT id, elements FROM notes`)
       .all() as { id: string; elements: string }[]) {
       setContentText.run(extractNoteText(JSON.parse(elements)), id);
+    }
+  }
+  if (!noteColumns.has("mention_sources")) {
+    // the texts of the drawing with an `@`, for finding the notes that
+    // mention a note (see `extractMentionSources`)
+    db.exec(`ALTER TABLE notes ADD COLUMN mention_sources TEXT NOT NULL
+      DEFAULT '[]'`);
+    const setMentionSources = db.prepare(
+      `UPDATE notes SET mention_sources = ? WHERE id = ?`,
+    );
+    for (const { id, elements } of db
+      .prepare(`SELECT id, elements FROM notes WHERE elements LIKE '%@%'`)
+      .all() as { id: string; elements: string }[]) {
+      setMentionSources.run(
+        JSON.stringify(extractMentionSources(JSON.parse(elements))),
+        id,
+      );
     }
   }
   if (!noteColumns.has("thumbnail_version")) {

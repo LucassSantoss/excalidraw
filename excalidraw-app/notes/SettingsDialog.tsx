@@ -1,6 +1,12 @@
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  BACKLINKS_ACTION,
+  getDefaultBacklinksShortcut,
+  setBacklinksShortcut,
+  useBacklinksShortcut,
+} from "./backlinksShortcut";
 import { downloadIcon, uploadIcon } from "./icons";
 import {
   checkNavigationShortcut,
@@ -24,7 +30,7 @@ import {
   checkShortcut,
   formatShortcut,
   getDefaultSearchShortcut,
-  isDefaultSearchShortcut,
+  isSameShortcut,
   setRecordingShortcut,
   setSearchShortcut,
   SHORTCUT_RECORDER_ATTRIBUTE,
@@ -42,6 +48,7 @@ import type {
   SideMouseButton,
 } from "./navigationShortcuts";
 import type { DatabaseSummary } from "./notesApi";
+import type { Shortcut } from "./searchShortcut";
 
 const pluralize = (count: number, singular: string, plural: string) =>
   `${count} ${count === 1 ? singular : plural}`;
@@ -274,33 +281,58 @@ const ShortcutRecorder = ({
 };
 
 /** the shortcut sections share one message, shown in the one it's about */
-type SectionMessage = Message & { section: "search" | "navigation" };
+type SectionMessage = Message & {
+  section: "search" | "backlinks" | "navigation";
+};
 
 type SectionProps = {
   message: SectionMessage | null;
   onMessage: (message: SectionMessage | null) => void;
 };
 
-/** the shortcut opening the quick search. Saved at once, on this computer */
-const SearchShortcutSection = ({
+/**
+ * A keyboard shortcut of one of the app's actions (the search, the notes
+ * that mention the note). Saved at once, on this computer.
+ */
+const KeyboardShortcutSection = ({
+  section,
+  title,
+  description,
+  name,
+  action,
+  shortcut,
+  defaultShortcut,
+  save,
   message: sectionMessage,
   onMessage,
-}: SectionProps) => {
-  const shortcut = useSearchShortcut();
-  const message = sectionMessage?.section === "search" ? sectionMessage : null;
+}: SectionProps & {
+  section: "search" | "backlinks";
+  title: string;
+  description: string;
+  /** e.g. "da busca" */
+  name: string;
+  /** what it does, for the warnings of `checkShortcut` */
+  action: string;
+  shortcut: Shortcut;
+  defaultShortcut: Shortcut;
+  /** `null` restores the default */
+  save: (shortcut: Shortcut | null) => void;
+}) => {
+  const message = sectionMessage?.section === section ? sectionMessage : null;
   const setMessage = (message: Message | null) =>
-    onMessage(message && { ...message, section: "search" });
+    onMessage(message && { ...message, section });
+  const isDefault = isSameShortcut(shortcut, defaultShortcut);
 
   const onRecord = (newShortcut: NavigationShortcut) => {
     if (isMouseShortcut(newShortcut)) {
       return;
     }
-    const check = checkShortcut(newShortcut);
+    const check = checkShortcut(newShortcut, undefined, action);
     if (!check.valid) {
       setMessage({ text: check.error, isError: true });
       return;
     }
-    const conflict = findShortcutConflict(newShortcut, "search");
+    const conflict = findShortcutConflict(newShortcut, section);
     if (conflict) {
       setMessage({
         text: describeConflict(newShortcut, conflict),
@@ -308,9 +340,7 @@ const SearchShortcutSection = ({
       });
       return;
     }
-    setSearchShortcut(
-      isDefaultSearchShortcut(newShortcut) ? null : newShortcut,
-    );
+    save(isSameShortcut(newShortcut, defaultShortcut) ? null : newShortcut);
     setMessage({
       text: `Atalho salvo: ${formatShortcut(newShortcut)}.${
         check.warning ? ` ${check.warning}` : ""
@@ -318,22 +348,19 @@ const SearchShortcutSection = ({
     });
   };
 
-  const defaultShortcut = getDefaultSearchShortcut();
   const defaultLabel = formatShortcut(defaultShortcut);
 
   return (
     <section className="notes-settings__section">
-      <h3>Atalho da busca</h3>
-      <p>
-        Abre a busca em todas as notas, da galeria ou de dentro de uma nota.
-      </p>
+      <h3>{title}</h3>
+      <p>{description}</p>
       <div className="notes-settings__buttons">
         <ShortcutRecorder
           label={formatShortcut(shortcut)}
-          idleLabel={`Atalho da busca: ${formatShortcut(
+          idleLabel={`Atalho ${name}: ${formatShortcut(
             shortcut,
           )}. Clique para alterar`}
-          recordingLabel="Pressione o novo atalho da busca (Esc cancela)"
+          recordingLabel={`Pressione o novo atalho ${name} (Esc cancela)`}
           title="Clique e pressione o novo atalho"
           placeholder="Pressione o atalho…"
           acceptsMouse={false}
@@ -343,7 +370,7 @@ const SearchShortcutSection = ({
         <button
           type="button"
           onClick={() => {
-            const conflict = findShortcutConflict(defaultShortcut, "search");
+            const conflict = findShortcutConflict(defaultShortcut, section);
             if (conflict) {
               setMessage({
                 text: describeConflict(defaultShortcut, conflict),
@@ -351,10 +378,10 @@ const SearchShortcutSection = ({
               });
               return;
             }
-            setSearchShortcut(null);
+            save(null);
             setMessage({ text: `Atalho restaurado: ${defaultLabel}.` });
           }}
-          disabled={isDefaultSearchShortcut(shortcut)}
+          disabled={isDefault}
         >
           Voltar ao padrão ({defaultLabel})
         </button>
@@ -363,6 +390,36 @@ const SearchShortcutSection = ({
     </section>
   );
 };
+
+/** the shortcut opening the quick search */
+const SearchShortcutSection = (props: SectionProps) => (
+  <KeyboardShortcutSection
+    {...props}
+    section="search"
+    title="Atalho da busca"
+    description="Abre a busca em todas as notas, da galeria ou de dentro de uma nota."
+    name="da busca"
+    action="abre a busca de notas"
+    shortcut={useSearchShortcut()}
+    defaultShortcut={getDefaultSearchShortcut()}
+    save={setSearchShortcut}
+  />
+);
+
+/** the shortcut listing the notes that mention the open note */
+const BacklinksShortcutSection = (props: SectionProps) => (
+  <KeyboardShortcutSection
+    {...props}
+    section="backlinks"
+    title="Notas que citam esta"
+    description="Dentro de uma nota, mostra as notas que a citam com @ e abre uma delas. Voltar traz de volta para cá."
+    name="das notas que citam esta"
+    action={BACKLINKS_ACTION}
+    shortcut={useBacklinksShortcut()}
+    defaultShortcut={getDefaultBacklinksShortcut()}
+    save={setBacklinksShortcut}
+  />
+);
 
 const NAVIGATION_LABELS: Record<NavigationAction, string> = {
   back: "Voltar",
@@ -397,7 +454,7 @@ const NavigationShortcutsSection = ({
       return;
     }
     const conflict = findShortcutConflict(newShortcut, action);
-    if (conflict === "search") {
+    if (conflict === "search" || conflict === "backlinks") {
       setMessage({
         text: describeConflict(newShortcut, conflict),
         isError: true,
@@ -584,6 +641,10 @@ export const SettingsDialog = ({
         <>
           <h2>Configurações</h2>
           <SearchShortcutSection
+            message={shortcutMessage}
+            onMessage={setShortcutMessage}
+          />
+          <BacklinksShortcutSection
             message={shortcutMessage}
             onMessage={setShortcutMessage}
           />

@@ -1266,3 +1266,122 @@ describe("notes API: search", () => {
     expect((await search("tesouro")).map((r) => r.title)).toEqual(["Antiga"]);
   });
 });
+
+describe("notes API: notes that mention a note", () => {
+  const text = (id: string, value: string, extra = {}) => ({
+    id,
+    type: "text",
+    text: value,
+    originalText: value,
+    ...extra,
+  });
+
+  const draw = async (noteId: string, elements: unknown[]) => {
+    await request("PUT", `/api/notes/${noteId}`, { elements });
+    await tick();
+  };
+
+  const backlinks = async (noteId: string) =>
+    (await request("GET", `/api/notes/${noteId}/backlinks`)).body as {
+      id: string;
+      title: string;
+      dailyDate: string | null;
+      mentions: number;
+      snippet: { before: string; mention: string; after: string };
+      ambiguous: boolean;
+    }[];
+
+  it("lists the notes with @its title, daily notes first", async () => {
+    const graph = await createNote({ title: "Grafo" });
+    const other = await createNote({ title: "Outra nota" });
+    const today = (
+      await request("POST", "/api/notes/daily", { date: "2026-12-08" })
+    ).body;
+    const tomorrow = (
+      await request("POST", "/api/notes/daily", { date: "2026-12-09" })
+    ).body;
+    await draw(today.id, [
+      text("a", "Hoje estudei o @Grafo e\nrevisei o @grafo de novo."),
+    ]);
+    await draw(other.id, [text("b", "ver @grafo")]);
+    await draw(tomorrow.id, [text("c", "Amanhã: @Grafo")]);
+    // the note itself, deleted text and e-mail addresses don't count
+    await draw(graph.id, [text("d", "eu mesmo @Grafo")]);
+    await createNote({ title: "Sem menção" }).then((note) =>
+      draw(note.id, [
+        text("e", "@Grafo", { isDeleted: true }),
+        text("f", "lucas@grafo.com"),
+      ]),
+    );
+
+    const results = await backlinks(graph.id);
+    expect(results.map((r) => [r.title, r.dailyDate, r.mentions])).toEqual([
+      [tomorrow.title, "2026-12-09", 1],
+      [today.title, "2026-12-08", 2],
+      ["Outra nota", null, 1],
+    ]);
+    // the text around the first mention, on one line
+    expect(results[1].snippet).toEqual({
+      before: "Hoje estudei o ",
+      mention: "@Grafo",
+      after: " e revisei o @grafo de novo.",
+    });
+    expect(results[0]).toMatchObject({ isDaily: true, ambiguous: false });
+  });
+
+  it("follows links picked from the suggestions and title changes", async () => {
+    const first = await createNote({ title: "Ideias" });
+    const second = await createNote({ title: "Ideias" });
+    const note = await createNote({ title: "Nota" });
+    // typed: may mean either note with that title
+    await draw(note.id, [text("a", "@Ideias")]);
+    expect((await backlinks(first.id))[0]).toMatchObject({
+      title: "Nota",
+      ambiguous: true,
+    });
+    expect((await backlinks(second.id)).length).toBe(1);
+
+    // picked from the suggestions: only that one
+    await draw(note.id, [
+      text("a", "@Ideias", {
+        customData: { noteLinks: [{ label: "Ideias", noteId: second.id }] },
+      }),
+    ]);
+    expect(await backlinks(first.id)).toEqual([]);
+    expect((await backlinks(second.id))[0].ambiguous).toBe(false);
+
+    // renamed: the picked link still points to it, typed ones don't
+    await request("PUT", `/api/notes/${second.id}`, { title: "Projetos" });
+    expect((await backlinks(second.id)).map((r) => r.title)).toEqual(["Nota"]);
+    await draw(note.id, [text("a", "@Ideias")]);
+    expect(await backlinks(second.id)).toEqual([]);
+    expect((await backlinks(first.id)).map((r) => r.title)).toEqual(["Nota"]);
+  });
+
+  it("keeps the mentions of copies, and answers 404 for missing notes", async () => {
+    const graph = await createNote({ title: "Grafo" });
+    const note = await createNote({ title: "Nota" });
+    await draw(note.id, [text("a", "@grafo")]);
+    const copy = (await request("POST", `/api/notes/${note.id}/duplicate`))
+      .body;
+    expect((await backlinks(graph.id)).map((r) => r.id).sort()).toEqual(
+      [note.id, copy.id].sort(),
+    );
+    expect(await request("GET", "/api/notes/missing/backlinks")).toMatchObject({
+      status: 404,
+      body: { error: "note not found" },
+    });
+  });
+
+  it("indexes the drawings of existing databases", async () => {
+    const graph = await createNote({ title: "Grafo" });
+    await stopServer();
+    const old = new DatabaseSync(dbFile);
+    old.exec(`ALTER TABLE notes DROP COLUMN mention_sources`);
+    old.exec(`INSERT INTO notes (id, title, elements, created_at, updated_at)
+      VALUES ('old', 'Antiga', '[{"id":"t","type":"text","text":"sobre o @Grafo"}]', 1, 1)`);
+    old.close();
+    await startServer();
+    expect((await backlinks(graph.id)).map((r) => r.title)).toEqual(["Antiga"]);
+  });
+});

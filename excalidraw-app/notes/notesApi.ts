@@ -34,6 +34,18 @@ export type SearchResult = NoteSummary & {
   snippet: string | null;
 };
 
+/** a note that mentions another with `@` (`GET /api/notes/:id/backlinks`) */
+export type Backlink = NoteSummary & {
+  /** YYYY-MM-DD of daily notes */
+  dailyDate: string | null;
+  /** how many times it mentions the note */
+  mentions: number;
+  /** the text around the first mention, on one line */
+  snippet: { before: string; mention: string; after: string };
+  /** the mention is a title other notes have too: it may mean one of them */
+  ambiguous: boolean;
+};
+
 export type Folder = {
   id: string;
   name: string;
@@ -107,6 +119,9 @@ export const notesApi = {
       init,
     ),
   get: (id: string) => request<Note>(`/notes/${id}`),
+  /** the notes that mention it with `@`: daily notes first, newest first */
+  backlinks: (id: string, init?: RequestInit) =>
+    request<Backlink[]>(`/notes/${id}/backlinks`, init),
   create: (title = "", folderId: string | null = null) =>
     request<NoteSummary>("/notes", {
       method: "POST",

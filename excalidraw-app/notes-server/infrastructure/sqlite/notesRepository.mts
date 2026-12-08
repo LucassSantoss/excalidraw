@@ -1,3 +1,7 @@
+import {
+  extractMentionSources,
+  parseMentionSources,
+} from "../../domain/backlinks.mts";
 import { extractNoteText } from "../../domain/search.mts";
 
 import type { DatabaseSync } from "node:sqlite";
@@ -71,8 +75,9 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
   );
   const copyThumbnailStale = db.prepare(
     `UPDATE notes SET
-       (thumbnail_stale, content_text) =
-       (SELECT thumbnail_stale, content_text FROM notes WHERE id = ?)
+       (thumbnail_stale, content_text, mention_sources) =
+       (SELECT thumbnail_stale, content_text, mention_sources FROM notes
+        WHERE id = ?)
      WHERE id = ?`,
   );
   const copyFiles = db.prepare(
@@ -97,6 +102,9 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
   const findThumbnail = db.prepare(`SELECT thumbnail FROM notes WHERE id = ?`);
   const listSearchable = db.prepare(
     `SELECT ${SUMMARY_COLUMNS}, content_text FROM notes`,
+  );
+  const listMentionSources = db.prepare(
+    `SELECT ${SUMMARY_COLUMNS}, mention_sources FROM notes`,
   );
   const saveThumbnail = db.prepare(
     `UPDATE notes SET thumbnail = ?, thumbnail_stale = 0,
@@ -154,6 +162,8 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
       if (fields.elements !== undefined) {
         assignments.push("content_text = ?");
         values.push(extractNoteText(fields.elements));
+        assignments.push("mention_sources = ?");
+        values.push(JSON.stringify(extractMentionSources(fields.elements)));
       }
       // the thumbnail is up to date when sent, outdated when the scene
       // changes without one
@@ -201,6 +211,14 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
           contentText: row.content_text,
         }),
       ),
+    listMentionSources: () =>
+      (
+        listMentionSources.all() as (NoteRow & { mention_sources: string })[]
+      ).map((row) => ({
+        note: toNoteSummary(row),
+        dailyDate: row.daily_date,
+        sources: parseMentionSources(row.mention_sources),
+      })),
     findThumbnail: (id) =>
       (findThumbnail.get(id) as { thumbnail: Uint8Array | null } | undefined)
         ?.thumbnail ?? null,
