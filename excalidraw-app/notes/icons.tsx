@@ -96,3 +96,24 @@ export const arrowRightIcon = createIcon(
   </g>,
   tablerIconProps,
 );
+
+// arrow-back-up: the notes that mention the open one
+export const backlinkIcon = createIcon(
+  <g>
+    <path d="M9 14l-4 -4l4 -4" />
+    <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
+  </g>,
+  tablerIconProps,
+);
+
+// file-text
+export const noteIcon = createIcon(
+  <g>
+    <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+    <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" />
+    <path d="M9 9l1 0" />
+    <path d="M9 13l6 0" />
+    <path d="M9 17l6 0" />
+  </g>,
+  tablerIconProps,
+);

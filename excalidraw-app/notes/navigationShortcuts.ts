@@ -1,6 +1,7 @@
 import { isDarwin } from "@excalidraw/common";
 import { useSyncExternalStore } from "react";
 
+import { getBacklinksShortcut } from "./backlinksShortcut";
 import {
   checkShortcut,
   createStoredSetting,
@@ -188,6 +189,7 @@ export const isSameNavigationShortcut = (
 /** what each of the app's shortcuts does, to say which one is taken */
 const ACTION_DESCRIPTIONS = {
   search: "abrir a busca",
+  backlinks: "abrir as notas que citam a nota",
   back: "voltar",
   forward: "avançar",
 } as const;
@@ -197,20 +199,30 @@ const WARNING_ACTIONS: Record<NavigationAction, string> = {
   forward: "avança para a nota seguinte",
 };
 
+/** the app's actions that have a shortcut */
+export type ShortcutAction = NavigationAction | "search" | "backlinks";
+
 /**
  * The app's action already using this shortcut, other than `except`: the
- * search, going back or going forward.
+ * search, the notes that mention the note, going back or going forward.
  */
 export const findShortcutConflict = (
   shortcut: NavigationShortcut,
-  except: NavigationAction | "search",
-): NavigationAction | "search" | null => {
+  except: ShortcutAction,
+): ShortcutAction | null => {
   if (
     except !== "search" &&
     !isMouseShortcut(shortcut) &&
     isSameShortcut(shortcut, getSearchShortcut())
   ) {
     return "search";
+  }
+  if (
+    except !== "backlinks" &&
+    !isMouseShortcut(shortcut) &&
+    isSameShortcut(shortcut, getBacklinksShortcut())
+  ) {
+    return "backlinks";
   }
   return (
     NAVIGATION_ACTIONS.find(
@@ -223,7 +235,7 @@ export const findShortcutConflict = (
 
 export const describeConflict = (
   shortcut: NavigationShortcut,
-  conflict: NavigationAction | "search",
+  conflict: ShortcutAction,
   isMac = isDarwin,
 ) =>
   `${formatNavigationShortcut(shortcut, isMac)} já é o atalho de ${
@@ -297,7 +309,8 @@ const parseNavigationShortcut =
     if (
       isShortcut(value) &&
       checkNavigationShortcut(action, value).valid &&
-      !isSameShortcut(value, getSearchShortcut())
+      !isSameShortcut(value, getSearchShortcut()) &&
+      !isSameShortcut(value, getBacklinksShortcut())
     ) {
       return value;
     }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { findBacklinks } from "../domain/backlinks.mts";
 import { InvalidInputError, NotFoundError } from "../domain/errors.mts";
 import {
   assertFolderAcceptsNote,
@@ -206,6 +207,11 @@ export const createNotesService = ({
         typeof query === "string" ? query : "",
         SEARCH_RESULTS_LIMIT,
       ),
+    /** the notes that mention it with `@` (see `findBacklinks`) */
+    backlinks: (id: string) => {
+      find(id);
+      return findBacklinks(id, notes.listMentionSources());
+    },
     saveThumbnail,
     load: (id: string) => {
       const note = notes.findWithScene(id);

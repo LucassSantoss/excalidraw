@@ -8,7 +8,7 @@ import {
 import type { RouteRequest } from "./http.mts";
 import type { NotesService } from "../../application/notesService.mts";
 
-/** `/api/notes`, `/api/notes/daily`, `/api/notes/:id[/duplicate|/thumbnail]` */
+/** `/api/notes`, `/api/notes/daily`, `/api/notes/:id[/duplicate|/thumbnail|/backlinks]` */
 export const createNotesRoutes =
   (notes: NotesService) =>
   async ({ req, res, method, id, action }: RouteRequest) => {
@@ -50,6 +50,8 @@ export const createNotesRoutes =
       }
     } else if (action === "duplicate" && method === "POST") {
       return sendJSON(res, 201, notes.duplicate(id));
+    } else if (action === "backlinks" && method === "GET") {
+      return sendJSON(res, 200, notes.backlinks(id));
     } else if (action === "thumbnail" && method === "PUT") {
       const body = await readJSONBody(req);
       return sendJSON(res, 200, notes.saveThumbnail(id, body));

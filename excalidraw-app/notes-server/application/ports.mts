@@ -3,6 +3,7 @@
  * `infrastructure/sqlite`.
  */
 
+import type { NoteWithMentionSources } from "../domain/backlinks.mts";
 import type { ColorDefaults } from "../domain/colorDefaults.mts";
 import type { Folder } from "../domain/folders.mts";
 import type { Library } from "../domain/library.mts";
@@ -50,6 +51,8 @@ export interface NotesRepository {
   saveThumbnail(id: string, thumbnail: Uint8Array | null): void;
   /** every note, with the text written in its drawing */
   listSearchable(): SearchableNote[];
+  /** every note, with the texts of its drawing that may mention others */
+  listMentionSources(): NoteWithMentionSources[];
   /** `null` if the note or its thumbnail doesn't exist */
   findThumbnail(id: string): Uint8Array | null;
 }

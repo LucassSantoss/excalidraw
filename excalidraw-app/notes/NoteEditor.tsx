@@ -27,6 +27,8 @@ import { LanguageList } from "../app-language/LanguageList";
 import { useAppLangCode } from "../app-language/language-state";
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
+import { takeOpenedFromBacklinks } from "./backlinks";
+import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
 import {
   IndexedDBLibraryMigrationAdapter,
@@ -37,6 +39,10 @@ import {
   NoteLinkSuggestions,
   useNoteLinkClicks,
 } from "./NoteLinkComponents";
+import {
+  formatNavigationShortcut,
+  getNavigationShortcut,
+} from "./navigationShortcuts";
 import { noteLinkStore } from "./noteLinks";
 import { colorDefaultsApi, isConflictError, notesApi } from "./notesApi";
 
@@ -468,6 +474,28 @@ export const NoteEditor = ({
     document.title = `${title || "Sem título"} — Excalidraw Notes`;
   }, [title]);
 
+  // opened from the list of notes mentioning another: says so, and how to
+  // go back there
+  useEffect(() => {
+    if (!excalidrawAPI) {
+      return;
+    }
+    const fromTitle = takeOpenedFromBacklinks(noteId);
+    if (!fromTitle) {
+      return;
+    }
+    initialData.then((data) => {
+      if (data) {
+        excalidrawAPI.setToast({
+          message: `Aberta a partir de "${fromTitle}". ${formatNavigationShortcut(
+            getNavigationShortcut("back"),
+          )} volta.`,
+          duration: 4000,
+        });
+      }
+    });
+  }, [excalidrawAPI, noteId, initialData]);
+
   /** discards the changes made here: shows the note as saved */
   const reload = useCallback(async () => {
     const note = await notesApi.get(noteId);
@@ -707,19 +735,25 @@ export const NoteEditor = ({
         renderTopRightUI={(isMobile) => (
           <div className="note-editor__top-right">
             {!isMobile && (
-              <input
-                className="note-editor__title"
-                value={title}
-                placeholder="Sem título"
-                aria-label="Título da nota"
-                onChange={(event) => setTitle(event.target.value)}
-                onBlur={(event) => saveTitle(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === "Escape") {
-                    event.currentTarget.blur();
-                  }
-                }}
-              />
+              <BacklinksButton
+                noteId={noteId}
+                title={title}
+                onOpenNote={openLinkedNote}
+              >
+                <input
+                  className="note-editor__title"
+                  value={title}
+                  placeholder="Sem título"
+                  aria-label="Título da nota"
+                  onChange={(event) => setTitle(event.target.value)}
+                  onBlur={(event) => saveTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === "Escape") {
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+              </BacklinksButton>
             )}
             {saver.status === "conflict" && (
               <div className="note-editor__conflict" role="alert">
