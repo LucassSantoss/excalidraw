@@ -1,0 +1,101 @@
+name: Desktop packages
+
+# Builds the desktop app's installers on macOS, Windows and Linux, installs
+# each one and checks that the app starts (its notes server answers). The
+# installers are kept as the run's artifacts, to download and install.
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-packages.yml"
+  workflow_dispatch:
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      NOTES_DB_PATH: ${{ github.workspace }}/smoke/notes.db
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.x
+
+      - name: Install
+        run: |
+          yarn install
+          yarn --cwd desktop install
+
+      - name: Package
+        run: yarn desktop:package
+
+      - name: Install the package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach desktop/release/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+          cp -R "$RUNNER_TEMP/dmg/Excalidraw Notes.app" "$RUNNER_TEMP/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          echo "APP_EXE=$RUNNER_TEMP/Excalidraw Notes.app/Contents/MacOS/Excalidraw Notes" >> "$GITHUB_ENV"
+
+      - name: Install the package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/*Setup*.exe
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList "/S"
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Excalidraw Notes.exe" | Select-Object -First 1
+          "APP_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install the package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./desktop/release/*.deb
+          echo "APP_EXE=excalidraw-notes" >> "$GITHUB_ENV"
+
+      - name: Start the app
+        run: |
+          mkdir -p smoke
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$APP_EXE" > smoke/app.log 2>&1 &
+          else
+            "$APP_EXE" > smoke/app.log 2>&1 &
+          fi
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:43117/api/notes > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:43117/ | grep -q "<html"
+          curl -sf -X POST -H "Content-Type: application/json" \
+            -d '{"title":"Smoke test"}' http://127.0.0.1:43117/api/notes
+          curl -sf http://127.0.0.1:43117/api/notes | grep -q "Smoke test"
+          test -f smoke/notes.db
+          echo "The app started and saved a note"
+
+      - name: App log
+        if: always()
+        run: cat smoke/app.log || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: excalidraw-notes-${{ runner.os }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.exe
+            desktop/release/*.deb
+            desktop/release/*.AppImage
+          if-no-files-found: error
+          retention-days: 14

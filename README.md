@@ -1,6 +1,6 @@
 # Excalidraw Notes (fork)
 
-Fork do [Excalidraw](https://github.com/excalidraw/excalidraw) com uma **galeria de notas salva em SQLite** e um **app nativo para macOS**. Tudo roda localmente, sem conta, nuvem ou plano pago.
+Fork do [Excalidraw](https://github.com/excalidraw/excalidraw) com uma **galeria de notas salva em SQLite** e um **app de desktop para macOS, Windows e Linux**. Tudo roda localmente, sem conta, nuvem ou plano pago.
 
 - **Galeria de notas**: cria, busca, renomeia, duplica e exclui notas, com miniatura de cada desenho. Marque várias notas (Shift+clique seleciona um intervalo) para excluí-las de uma vez. A galeria se atualiza sozinha ao voltar para a janela
 - **Busca rápida** (`Cmd+O` no macOS, `Ctrl+O` nos outros sistemas, ou o botão de busca; o atalho pode ser trocado na engrenagem da galeria, em **Configurações**): procura em todas as notas, pelo título e pelo texto escrito nos desenhos, sem diferenciar maiúsculas nem acentos. Digite "hoje" ou "today" para abrir a nota do dia, ou criá-la se ainda não existir
@@ -15,13 +15,15 @@ Fork do [Excalidraw](https://github.com/excalidraw/excalidraw) com uma **galeria
 - **Apresentação** (menu `⋯` da barra de ferramentas): mostra os frames do desenho como slides, em tela cheia, a partir do slide em que você está. Em **Organizar slides**, arraste os slides para mudar a ordem ou exporte tudo como PDF
 - **Cores padrão**: clique com o botão direito numa cor da faixa do seletor de cores e escolha **Definir como cor padrão**; ela vale para as notas novas
 - **Biblioteca de formas** salva no mesmo banco e compartilhada entre as notas
-- **App para macOS** (Electron) que funciona offline
+- **App de desktop** (Electron) para macOS, Windows e Linux, que funciona offline
 
 ## Pré-requisitos
 
 - [Node.js](https://nodejs.org) **24** ou mais novo (`node -v`)
 - [Yarn 1](https://classic.yarnpkg.com): `npm i -g yarn`
-- Mac com chip Apple (arm64), só para gerar o app de macOS
+- [Git](https://git-scm.com) (no Windows, o [Git for Windows](https://gitforwindows.org))
+
+O app de desktop é gerado no próprio sistema onde vai ser instalado: o de macOS num Mac com chip Apple (arm64), o de Windows num PC com Windows (x64) e o de Linux num Linux (x64).
 
 ## Instalação
 
@@ -30,8 +32,10 @@ git clone https://github.com/LucassSantoss/excalidraw.git
 cd excalidraw
 
 yarn install                  # dependências do Excalidraw
-yarn --cwd desktop install    # dependências do app de macOS (Electron)
+yarn --cwd desktop install    # dependências do app de desktop (Electron)
 ```
+
+Os comandos são os mesmos nos três sistemas. No Windows, rode no PowerShell ou no Git Bash.
 
 > A pasta `desktop/` tem as dependências dela, separadas do resto do projeto. Por isso o segundo `install` é necessário.
 
@@ -39,7 +43,7 @@ yarn --cwd desktop install    # dependências do app de macOS (Electron)
 
 | Quero... | Comando | Resultado |
 | --- | --- | --- |
-| **Instalar o app no Mac** | `yarn desktop:package` | Gera `desktop/release/Excalidraw Notes-<versão>-arm64.dmg`. Abra e arraste para **Aplicativos**. |
+| **Instalar o app** | `yarn desktop:package` | Gera o instalador do sistema em que você está, em `desktop/release/`. Veja [Instalar o app](#instalar-o-app) |
 | Abrir o app sem instalar | `yarn desktop` | Abre a janela do app direto |
 | Usar no navegador (desenvolvimento) | `yarn start` | <http://localhost:3001>, recarrega ao editar o código |
 | Usar no navegador (versão final) | `yarn start:notes` | <http://localhost:5001> |
@@ -48,7 +52,44 @@ O `yarn desktop:package` leva alguns minutos e, na primeira vez, baixa o Electro
 
 > Depois de atualizar o código (`git pull`), rode `yarn install` antes de compilar: as dependências podem ter mudado. Sem isso, o build falha com erros de tipo em pacotes como o `@excalidraw/mermaid-to-excalidraw`.
 
+## Instalar o app
+
+Depois da [instalação](#instalação), rode `yarn desktop:package` no sistema onde o app vai ser usado. Ele gera o instalador desse sistema em `desktop/release/`. Para atualizar o app depois de um `git pull`, rode `yarn install` e `yarn desktop:package` de novo e instale por cima: as notas ficam.
+
+### macOS
+
+Gera `Excalidraw Notes-<versão>-arm64.dmg`. Abra o arquivo e arraste o **Excalidraw Notes** para **Aplicativos**.
+
 > O app é assinado só localmente (_ad-hoc_), sem certificado de desenvolvedor da Apple. No Mac onde foi gerado, ele abre normalmente. Em outro Mac, na primeira vez, clique com o botão direito no app e escolha **Abrir**.
+
+Fechar a janela não encerra o app: ele continua no Dock, como os outros apps do Mac, e `Cmd+Q` sai.
+
+### Windows
+
+Gera `Excalidraw Notes Setup <versão>.exe`. Dê dois cliques nele: o app é instalado só para o seu usuário (sem pedir senha de administrador), em `%LOCALAPPDATA%\Programs\Excalidraw Notes`, com atalhos no menu Iniciar e na área de trabalho, e abre em seguida.
+
+> O instalador não tem assinatura digital. Na primeira vez, o Windows pode mostrar **O Windows protegeu o computador**: clique em **Mais informações** e depois em **Executar assim mesmo**.
+
+Para desinstalar, vá em **Configurações > Aplicativos > Aplicativos instalados**, procure **Excalidraw Notes** e escolha **Desinstalar**. As notas não são apagadas.
+
+### Linux
+
+Gera dois arquivos; use um deles:
+
+| Arquivo | Para | Como instalar |
+| --- | --- | --- |
+| `excalidraw-notes-<versão>-amd64.deb` | Ubuntu, Debian, Linux Mint, Pop!\_OS e outras baseadas em Debian | `sudo apt install ./desktop/release/excalidraw-notes-<versão>-amd64.deb` |
+| `excalidraw-notes-<versão>-x86_64.AppImage` | Qualquer distribuição, sem instalar | `chmod +x excalidraw-notes-<versão>-x86_64.AppImage` e abra o arquivo |
+
+- Com o `.deb`, o **Excalidraw Notes** aparece no menu de aplicativos e também abre pelo terminal com `excalidraw-notes`. Para desinstalar: `sudo apt remove excalidraw-notes` (as notas ficam).
+- O AppImage precisa do FUSE 2 (no Ubuntu 24.04: `sudo apt install libfuse2t64`; nas versões anteriores, `libfuse2`). Sem ele, abra com `./excalidraw-notes-<versão>-x86_64.AppImage --appimage-extract-and-run`.
+- No Ubuntu 23.10 ou mais novo, prefira o `.deb`: ele já configura a permissão do AppArmor de que o Electron precisa, e o AppImage pode fechar logo ao abrir por causa dessa restrição.
+
+### Windows e Linux
+
+- Fechar a janela encerra o app.
+- Os atalhos usam `Ctrl` no lugar de `Cmd` (por exemplo, `Ctrl+O` para a busca).
+- A barra de menu fica escondida, porque o editor tem a dele, mas os atalhos do menu continuam valendo: `Ctrl+R` recarrega a nota (por exemplo, para ver mudanças feitas pela API) e `Ctrl+W` fecha a janela.
 
 ## Onde ficam as notas
 
@@ -56,10 +97,12 @@ As notas **não vão para o repositório**: o banco está no `.gitignore`. Cada 
 
 | Modo | Banco de dados |
 | --- | --- |
-| App de macOS | `~/Library/Application Support/Excalidraw Notes/notes.db` |
+| App no macOS | `~/Library/Application Support/Excalidraw Notes/notes.db` |
+| App no Windows | `%APPDATA%\Excalidraw Notes\notes.db` |
+| App no Linux | `~/.config/Excalidraw Notes/notes.db` |
 | Navegador (`yarn start` / `yarn start:notes`) | `data/notes.db` (na raiz do repositório) |
 
-Para fazer **backup** ou levar as notas para outro Mac, copie o arquivo `notes.db`, de preferência com o app fechado. Para usar outro arquivo, defina a variável `NOTES_DB_PATH`.
+Para fazer **backup** ou levar as notas para outro computador, copie o arquivo `notes.db`, de preferência com o app fechado, ou use **Backup das notas** na engrenagem da galeria (**Configurações**). O arquivo é o mesmo nos três sistemas: um backup feito no Mac abre no Windows e no Linux. Para usar outro arquivo, defina a variável `NOTES_DB_PATH`.
 
 ## Onde está o código
 
@@ -67,7 +110,7 @@ Para fazer **backup** ou levar as notas para outro Mac, copie o arquivo `notes.d
 | --- | --- |
 | `excalidraw-app/notes/` | Galeria, editor com salvamento automático, busca rápida e biblioteca no SQLite (React) |
 | `excalidraw-app/notes-server/` | API local com o SQLite embutido do Node (`node:sqlite`), organizada em camadas. Rotas e organização no [README dela](excalidraw-app/notes-server/README.md) |
-| `desktop/` | App de macOS (Electron), que roda a API dentro do próprio app |
+| `desktop/` | App de desktop (Electron) para macOS, Windows e Linux, que roda a API dentro do próprio app |
 | `packages/excalidraw/` | O editor do Excalidraw, com as mudanças do fork listadas abaixo |
 
 Links antigos do excalidraw.com (`#json=…`, `#room=…`) ainda abrem o app original do Excalidraw.
@@ -94,7 +137,7 @@ O fork mexe em alguns arquivos do editor (`packages/excalidraw/`), e é neles qu
 
 ## Integração contínua
 
-Os workflows do GitHub Actions rodam no Node 24, porque o Node 20 não tem `node:sqlite`. O workflow **Stats** envia medições ao painel do Excalidraw+ e precisa de um segredo que só o repositório oficial tem, então só roda lá: no fork, os jobs aparecem como pulados (`if: github.repository == 'excalidraw/excalidraw'` em `stats.yml`; mantenha essa linha ao atualizar com o oficial). Os títulos de PR seguem o padrão do oficial, com tipo e escopo, por exemplo `feat(app): …`, `fix(editor): …` ou `ci(repo): …`.
+Os workflows do GitHub Actions rodam no Node 24, porque o Node 20 não tem `node:sqlite`. O workflow **Stats** envia medições ao painel do Excalidraw+ e precisa de um segredo que só o repositório oficial tem, então só roda lá: no fork, os jobs aparecem como pulados (`if: github.repository == 'excalidraw/excalidraw'` em `stats.yml`; mantenha essa linha ao atualizar com o oficial). O workflow **Desktop packages** (`desktop-packages.yml`) roda nos PRs que mexem em `desktop/`: gera o instalador de cada sistema num Mac, num Windows e num Linux do GitHub, instala, abre o app e confere que ele salva uma nota. Os instaladores ficam para baixar na página da execução, em **Artifacts**, por 14 dias. Ele também pode ser rodado à mão em **Actions > Desktop packages > Run workflow**. Os títulos de PR seguem o padrão do oficial, com tipo e escopo, por exemplo `feat(app): …`, `fix(editor): …` ou `ci(repo): …`.
 
 ---
 

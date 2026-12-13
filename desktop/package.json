@@ -3,15 +3,17 @@
   "productName": "Excalidraw Notes",
   "version": "0.1.0",
   "private": true,
-  "description": "Excalidraw notes gallery as a macOS app, stored in SQLite",
+  "description": "Excalidraw notes gallery as a desktop app for macOS, Windows and Linux, stored in SQLite",
+  "homepage": "https://github.com/LucassSantoss/excalidraw",
   "main": "dist/main.mjs",
+  "desktopName": "excalidraw-notes.desktop",
   "scripts": {
     "build:web": "yarn --cwd .. build:app:docker",
     "build:main": "esbuild src/main.mts --bundle --platform=node --format=esm --target=node24 --external:electron --outfile=dist/main.mjs",
     "typecheck": "tsc -p .",
     "dev": "yarn build:main && electron .",
     "start": "yarn build:web && yarn dev",
-    "package": "yarn build:web && yarn build:main && electron-builder --mac --publish never"
+    "package": "yarn build:web && yarn build:main && electron-builder --publish never"
   },
   "build": {
     "appId": "com.lucassantoss.excalidraw-notes",
@@ -42,6 +44,40 @@
       "icon": "resources/icon.png",
       "identity": "-",
       "hardenedRuntime": false
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "resources/icon.png",
+      "publish": null
+    },
+    "nsis": {
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "shortcutName": "Excalidraw Notes"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "resources/linux-icons",
+      "executableName": "excalidraw-notes",
+      "artifactName": "excalidraw-notes-${version}-${arch}.${ext}",
+      "category": "Graphics",
+      "synopsis": "Excalidraw notes gallery stored in SQLite",
+      "maintainer": "Lucas Santos <71449297+LucassSantoss@users.noreply.github.com>",
+      "syncDesktopName": true,
+      "extraResources": [
+        {
+          "from": "resources/linux-icons/256x256.png",
+          "to": "icon.png"
+        }
+      ],
+      "publish": null
+    },
+    "deb": {
+      "packageName": "excalidraw-notes"
     }
   },
   "devDependencies": {

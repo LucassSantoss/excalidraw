@@ -8,17 +8,20 @@ Nunca escreva direto no `notes.db`: o servidor mantém o banco aberto em modo WA
 
 | Modo | Endereço | Banco padrão |
 | --- | --- | --- |
-| App de macOS | `http://127.0.0.1:43117` | `~/Library/Application Support/Excalidraw Notes/notes.db` |
+| App de desktop | `http://127.0.0.1:43117` | `notes.db` na pasta de dados do app: `~/Library/Application Support/Excalidraw Notes/` (macOS), `%APPDATA%\Excalidraw Notes\` (Windows), `~/.config/Excalidraw Notes/` (Linux) |
 | `yarn start:notes` | `http://localhost:5001` (`PORT`, `HOST`) | `data/notes.db` |
 | `yarn start` (Vite) | `http://localhost:3001` (`VITE_APP_PORT`) | `data/notes.db` |
 
 `NOTES_DB_PATH` troca o arquivo do banco em todos os modos.
 
-Se a porta 43117 estiver ocupada, o app de macOS usa uma porta aleatória. Para encontrá-la:
+Se a porta 43117 estiver ocupada, o app de desktop usa uma porta aleatória. Para encontrá-la:
 
 ```bash
-lsof -nP -iTCP -sTCP:LISTEN -c Excalidra -a
+lsof -nP -iTCP -sTCP:LISTEN -c Excalidra -a    # macOS
+ss -ltnp | grep excalidraw-note                # Linux
 ```
+
+No Windows, no PowerShell: `Get-NetTCPConnection -State Listen -OwningProcess (Get-Process "Excalidraw Notes").Id`.
 
 Não há autenticação: por padrão o servidor só aceita conexões da própria máquina. Erros retornam `{ "error": "mensagem" }` com o status HTTP correspondente.
 
@@ -83,7 +86,7 @@ A pasta **Favoritas** não existe no banco nem em `/api/folders`: a galeria list
 A galeria usa essas rotas no botão de engrenagem (**Configurações → Backup das notas**).
 
 - O export é uma cópia consistente (`VACUUM INTO`), com o que ainda está no WAL: um arquivo só, que pode ser aberto por qualquer cliente SQLite.
-- O import substitui tudo: notas (com imagens e miniaturas), pastas, biblioteca e cores padrão. Antes, grava uma cópia do banco atual em `backups/notes-antes-da-importacao_<data>.db`, na pasta do banco (no app de macOS, `~/Library/Application Support/Excalidraw Notes/backups/`), e devolve o caminho em `backupFile`. Para desfazer, importe essa cópia. As cópias não são apagadas.
+- O import substitui tudo: notas (com imagens e miniaturas), pastas, biblioteca e cores padrão. Antes, grava uma cópia do banco atual em `backups/notes-antes-da-importacao_<data>.db`, na pasta do banco (no app de desktop, a pasta `backups` ao lado do `notes.db`), e devolve o caminho em `backupFile`. Para desfazer, importe essa cópia. As cópias não são apagadas.
 - O arquivo precisa ser um banco SQLite íntegro com a tabela `notes`; senão, 400 e nada muda. Bancos de versões antigas do app são migrados como na abertura, e uma cópia direta do `notes.db` (em modo WAL) também serve.
 - A troca é atômica: ou entram todos os dados do arquivo, ou nenhum. Um editor aberto em outra janela não vê a troca; feche as notas antes de importar.
 
@@ -103,7 +106,7 @@ notes-server/
 ```
 
 - `domain/` lança `NotFoundError`, `InvalidInputError`, `ForbiddenError` e `ConflictError`. `presentation/http/http.mts` converte esses erros em 404, 400, 403 e 409.
-- `notesApi.mts` e `createServer.mts` são as entradas usadas pelo Vite (`vite.config.mts`), pelo app de macOS (`desktop/`) e pelos testes. O Vite só carrega a API ao servir o app: o build não depende do banco nem do `node:sqlite`.
+- `notesApi.mts` e `createServer.mts` são as entradas usadas pelo Vite (`vite.config.mts`), pelo app de desktop (`desktop/`) e pelos testes. O Vite só carrega a API ao servir o app: o build não depende do banco nem do `node:sqlite`.
 - Os testes das rotas ficam em `excalidraw-app/tests/notesApi.test.ts`.
 - O Node roda estes arquivos removendo só os tipos. Por isso não use `enum`, `namespace` nem propriedades no construtor (`constructor(private x)`), e importe outros arquivos com a extensão `.mts`.
 

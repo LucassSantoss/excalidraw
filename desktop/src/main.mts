@@ -1,10 +1,13 @@
 /**
- * macOS app (Electron) for Excalidraw Notes.
+ * Desktop app (Electron) for Excalidraw Notes, on macOS, Windows and Linux.
  *
  * Runs the notes server (web app build + SQLite API) inside the main process,
  * bound to localhost only, and opens it in a native window. Notes and the
- * shape library are stored in `~/Library/Application Support/Excalidraw
- * Notes/notes.db` (override with `NOTES_DB_PATH`).
+ * shape library are stored in `notes.db` in the app's data folder
+ * (`app.getPath("userData")`; override with `NOTES_DB_PATH`):
+ * - macOS: `~/Library/Application Support/Excalidraw Notes/`
+ * - Windows: `%APPDATA%\Excalidraw Notes\`
+ * - Linux: `~/.config/Excalidraw Notes/` (or `$XDG_CONFIG_HOME`)
  */
 
 import path from "node:path";
@@ -33,6 +36,14 @@ const mainDir = path.dirname(fileURLToPath(import.meta.url));
 const buildDir = app.isPackaged
   ? path.join(process.resourcesPath, "web")
   : path.resolve(mainDir, "../../excalidraw-app/build");
+
+const isMac = process.platform === "darwin";
+
+// the window's icon on Linux (macOS and Windows take the one built into the
+// app); `extraResources` puts it next to the web app when packaged
+const linuxIconPath = app.isPackaged
+  ? path.join(process.resourcesPath, "icon.png")
+  : path.resolve(mainDir, "../resources/linux-icons/256x256.png");
 
 let server: Server | null = null;
 let appURL = "";
@@ -87,6 +98,7 @@ const createWindow = () => {
     title: "Excalidraw Notes",
     backgroundColor: "#ffffff",
     show: false,
+    ...(process.platform === "linux" && { icon: linuxIconPath }),
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
@@ -95,6 +107,15 @@ const createWindow = () => {
   });
 
   window.once("ready-to-show", () => window.show());
+
+  // Windows and Linux: the menu (Reload, Close, Zoom…) keeps working through
+  // its shortcuts (Ctrl+R, Ctrl+W…), but its bar stays hidden, as the editor
+  // has its own. Shown, it would also take the focus when Alt is released on
+  // its own (e.g. after Alt+drag to duplicate), and the next keys would go to
+  // it instead of the editor.
+  if (!isMac) {
+    window.setMenuBarVisibility(false);
+  }
 
   /** saves the open note (scene and thumbnail, or a copy while in conflict),
    * waiting at most `BEFORE_CLOSE_TIMEOUT_MS` */
@@ -263,8 +284,13 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   // macOS convention: keep running without windows, reopen from the Dock
-  // (without this listener Electron quits once the last window closes)
-  app.on("window-all-closed", () => {});
+  // (without this listener Electron quits once the last window closes).
+  // Windows and Linux: closing the last window quits the app.
+  app.on("window-all-closed", () => {
+    if (!isMac) {
+      app.quit();
+    }
+  });
   app.on("activate", () => {
     if (!BrowserWindow.getAllWindows().length && appURL) {
       createWindow();
