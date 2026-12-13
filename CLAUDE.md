@@ -10,7 +10,7 @@ Excalidraw is a **monorepo** with a clear separation between the core library an
 - **`examples/`** - Integration examples (NextJS, browser script)
 - **`excalidraw-app/notes-server/`** - Local notes API. To read or create notes programmatically, follow its `README.md`, and keep that file up to date when changing the API
 - **`excalidraw-app/notes/`** - This fork's notes app (gallery, note editor, quick search), the app's entry point
-- **`desktop/`** - The macOS app (Electron), running the notes server; its own `yarn install`
+- **`desktop/`** - The desktop app (Electron) for macOS, Windows and Linux, running the notes server; its own `yarn install`
 
 ## Development Workflow
 
