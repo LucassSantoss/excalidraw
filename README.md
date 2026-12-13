@@ -66,7 +66,7 @@ Fechar a janela não encerra o app: ele continua no Dock, como os outros apps do
 
 ### Windows
 
-Gera `Excalidraw Notes Setup <versão>.exe`. Dê dois cliques nele: o app é instalado só para o seu usuário (sem pedir senha de administrador), em `%LOCALAPPDATA%\Programs\Excalidraw Notes`, com atalhos no menu Iniciar e na área de trabalho, e abre em seguida.
+Gera `Excalidraw Notes Setup <versão>.exe`. Dê dois cliques nele: o app é instalado só para o seu usuário (sem pedir senha de administrador), em `%LOCALAPPDATA%\Programs\excalidraw-notes-desktop`, com atalhos no menu Iniciar e na área de trabalho, e abre em seguida.
 
 > O instalador não tem assinatura digital. Na primeira vez, o Windows pode mostrar **O Windows protegeu o computador**: clique em **Mais informações** e depois em **Executar assim mesmo**.
 
