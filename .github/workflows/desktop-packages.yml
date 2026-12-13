@@ -78,10 +78,13 @@ jobs:
             fi
             sleep 2
           done
-          curl -sf http://127.0.0.1:43117/ | grep -q "<html"
+          # (not `curl | grep -q`: grep stops reading early and curl then fails)
+          page=$(curl -sf http://127.0.0.1:43117/)
+          [[ "$page" == *"<html"* ]]
           curl -sf -X POST -H "Content-Type: application/json" \
             -d '{"title":"Smoke test"}' http://127.0.0.1:43117/api/notes
-          curl -sf http://127.0.0.1:43117/api/notes | grep -q "Smoke test"
+          notes=$(curl -sf http://127.0.0.1:43117/api/notes)
+          [[ "$notes" == *"Smoke test"* ]]
           test -f smoke/notes.db
           echo "The app started and saved a note"
 
