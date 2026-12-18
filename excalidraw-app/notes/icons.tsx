@@ -97,6 +97,17 @@ export const arrowRightIcon = createIcon(
   tablerIconProps,
 );
 
+// home: back to the gallery, from a note (the editor's stroke, like the
+// search icon next to it)
+export const homeIcon = createIcon(
+  <g strokeWidth={1.5}>
+    <path d="M5 12l-2 0l9 -9l9 9l-2 0" />
+    <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
+    <path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6" />
+  </g>,
+  tablerIconProps,
+);
+
 // arrow-back-up: the notes that mention the open one
 export const backlinkIcon = createIcon(
   <g>
