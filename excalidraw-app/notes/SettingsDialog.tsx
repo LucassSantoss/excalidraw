@@ -1,13 +1,21 @@
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 
+import { useHandleAppTheme } from "../useHandleAppTheme";
+
 import {
   BACKLINKS_ACTION,
   getDefaultBacklinksShortcut,
   setBacklinksShortcut,
   useBacklinksShortcut,
 } from "./backlinksShortcut";
-import { downloadIcon, uploadIcon } from "./icons";
+import {
+  deviceDesktopIcon,
+  downloadIcon,
+  moonIcon,
+  sunIcon,
+  uploadIcon,
+} from "./icons";
 import {
   checkNavigationShortcut,
   describeConflict,
@@ -40,13 +48,14 @@ import {
 
 import "./SettingsDialog.scss";
 
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 
 import type {
   NavigationAction,
   NavigationShortcut,
   SideMouseButton,
 } from "./navigationShortcuts";
+import type { AppTheme } from "../useHandleAppTheme";
 import type { DatabaseSummary } from "./notesApi";
 import type { Shortcut } from "./searchShortcut";
 
@@ -277,6 +286,48 @@ const ShortcutRecorder = ({
         </>
       )}
     </button>
+  );
+};
+
+const THEME_OPTIONS: { value: AppTheme; label: string; icon: ReactNode }[] = [
+  { value: "light", label: "Claro", icon: sunIcon },
+  { value: "dark", label: "Escuro", icon: moonIcon },
+  { value: "system", label: "Sistema", icon: deviceDesktopIcon },
+];
+
+/** light, dark or following the system, for the gallery, search and notes */
+const ThemeSection = () => {
+  const { appTheme, setAppTheme } = useHandleAppTheme();
+  return (
+    <section className="notes-settings__section">
+      <h3 id="notes-settings-theme">Tema</h3>
+      <div
+        className="notes-settings__segmented"
+        role="radiogroup"
+        aria-labelledby="notes-settings-theme"
+      >
+        {THEME_OPTIONS.map(({ value, label, icon }) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={appTheme === value}
+            className={clsx("notes-settings__segment", {
+              "notes-settings__segment--active": appTheme === value,
+            })}
+            onClick={() => setAppTheme(value)}
+          >
+            {icon}
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="notes-settings__hint">
+        {appTheme === "system"
+          ? "Segue o modo claro ou escuro do sistema e muda junto com ele."
+          : "Vale para a galeria, a busca e o editor das notas."}
+      </p>
+    </section>
   );
 };
 
@@ -640,6 +691,7 @@ export const SettingsDialog = ({
       {view.type === "main" && (
         <>
           <h2>Configurações</h2>
+          <ThemeSection />
           <SearchShortcutSection
             message={shortcutMessage}
             onMessage={setShortcutMessage}
