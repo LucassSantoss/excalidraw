@@ -25,11 +25,19 @@
   --notes-ghost: rgba(255, 255, 255, 0.74);
   --notes-ghost-border: rgba(0, 0, 0, 0.08);
   --notes-ghost-highlight: rgba(255, 255, 255, 0.7);
+  // header: frosted bar, iOS-style gray fills for the search and buttons
+  --notes-header-bg: rgba(248, 249, 250, 0.72);
+  --notes-header-line: rgba(0, 0, 0, 0.07);
+  --notes-fill: rgba(118, 118, 128, 0.12);
+  --notes-fill-hover: rgba(118, 118, 128, 0.18);
+  --notes-search-focus-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.08);
+  --notes-page-x: clamp(1rem, 4vw, 3rem);
 
   box-sizing: border-box;
   height: 100%;
   overflow-y: auto;
-  padding: 2rem clamp(1rem, 4vw, 3rem);
+  padding: 0 var(--notes-page-x) 2rem;
   background: var(--notes-bg);
   color: var(--notes-text);
   font-family: "Assistant", system-ui, -apple-system, sans-serif;
@@ -56,6 +64,12 @@
     --notes-ghost: rgba(36, 36, 42, 0.72);
     --notes-ghost-border: rgba(255, 255, 255, 0.12);
     --notes-ghost-highlight: rgba(255, 255, 255, 0.07);
+    --notes-header-bg: rgba(18, 18, 18, 0.7);
+    --notes-header-line: rgba(255, 255, 255, 0.08);
+    --notes-fill: rgba(118, 118, 128, 0.24);
+    --notes-fill-hover: rgba(118, 118, 128, 0.32);
+    --notes-search-focus-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1),
+      0 4px 16px rgba(0, 0, 0, 0.4);
   }
 
   * {
@@ -74,15 +88,31 @@
     cursor: pointer;
   }
 
+  // stays on top while the notes scroll under it, frosted like a macOS
+  // toolbar; a hairline shows once something is under it
   &__header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 1rem;
-    margin-bottom: 2rem;
+    gap: 0.625rem;
+    margin: 0 calc(-1 * var(--notes-page-x)) 1.75rem;
+    padding: 1.1rem var(--notes-page-x);
+    border-bottom: 1px solid transparent;
+    background: var(--notes-header-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    transition: border-color 0.2s;
+
+    &--scrolled {
+      border-bottom-color: var(--notes-header-line);
+    }
 
     > h1 {
       flex: 1;
+      margin-right: 0.5rem;
     }
 
     h1 {
@@ -91,8 +121,9 @@
       gap: 0.5rem;
       min-width: 0;
       margin: 0;
-      font-size: 1.75rem;
+      font-size: 1.6rem;
       font-weight: 700;
+      letter-spacing: -0.02em;
 
       svg {
         width: 1.5rem;
@@ -139,7 +170,8 @@
 
     // nested to beat `.notes-gallery button { font: inherit }`
     .notes-gallery__crumb {
-      font-size: 1.75rem;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
       font-weight: 700;
       line-height: inherit;
     }
@@ -192,48 +224,80 @@
     }
   }
 
-  &__secondary {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 2.5rem;
-    padding: 0 1rem;
-    border: 1px solid var(--notes-border);
-    border-radius: 0.5rem;
-    background: var(--notes-surface);
-    font-weight: 600;
-    white-space: nowrap;
+  // a ring only when moving with the keyboard: a click leaves no border
+  &__header button {
+    &:focus {
+      outline: none;
+    }
 
-    &:hover {
-      border-color: var(--notes-primary);
-      color: var(--notes-primary);
+    &:focus-visible {
+      outline: 2px solid var(--notes-primary);
+      outline-offset: 2px;
     }
   }
 
-  // ← and →, icon only
+  // ← and → together in one capsule
   &__history {
     display: flex;
-    gap: 0.25rem;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--notes-fill);
+  }
 
-    .notes-gallery__secondary {
-      width: 2.5rem;
-      padding: 0;
-      justify-content: center;
+  &__history-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    transition: background 0.15s;
 
-      &:disabled {
-        opacity: 0.4;
-        cursor: default;
-        border-color: var(--notes-border);
-        color: inherit;
-      }
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+
+    &:hover:not(:disabled) {
+      background: var(--notes-fill-hover);
+    }
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
     }
   }
 
-  // icon only
-  &__settings {
-    width: 2.5rem;
-    padding: 0;
+  // Nota de hoje, Nova pasta, Configurações: icons, the name on hover
+  &__tool {
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--notes-text-muted) !important;
+    transition: background 0.15s, color 0.15s;
+
+    svg {
+      width: 1.2rem;
+      height: 1.2rem;
+    }
+
+    &:hover {
+      background: var(--notes-fill);
+      color: var(--notes-text) !important;
+    }
+
+    &:active {
+      background: var(--notes-fill-hover);
+    }
   }
 
   &__section-title {
@@ -624,25 +688,50 @@
     }
   }
 
+  // a gray capsule like the iOS search field; it lifts while typing
   &__search {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0 0.75rem;
-    height: 2.5rem;
-    min-width: min(18rem, 100%);
-    border: 1px solid var(--notes-border);
-    border-radius: 0.5rem;
-    background: var(--notes-surface);
+    padding: 0 0.4rem 0 0.85rem;
+    height: 2.25rem;
+    min-width: min(20rem, 100%);
+    border-radius: 999px;
+    background: var(--notes-fill);
     color: var(--notes-text-muted);
+    transition: background 0.2s, box-shadow 0.2s;
+
+    &:focus-within {
+      background: var(--notes-surface);
+      box-shadow: var(--notes-search-focus-shadow);
+    }
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
 
     input {
       flex: 1;
+      min-width: 0;
       border: none;
       outline: none;
       background: transparent;
       color: var(--notes-text);
       font: inherit;
+
+      // the browser's blue clear button, in the field's gray instead
+      &::-webkit-search-cancel-button {
+        -webkit-appearance: none;
+        width: 0.9rem;
+        height: 0.9rem;
+        border-radius: 50%;
+        background: var(--notes-text-muted)
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 5l6 6M11 5l-6 6' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")
+          center / 100% no-repeat;
+        opacity: 0.6;
+        cursor: pointer;
+      }
     }
   }
 
@@ -651,16 +740,17 @@
     flex-shrink: 0;
     padding: 0;
     border: none;
+    border-radius: 999px;
     background: transparent;
 
     kbd {
       display: inline-block;
-      padding: 0.05rem 0.4rem;
-      border: 1px solid var(--notes-border);
-      border-radius: 0.3rem;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      background: var(--notes-fill);
       color: var(--notes-text-muted);
       font: inherit;
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       white-space: nowrap;
     }
 
@@ -676,8 +766,8 @@
     }
 
     &:hover kbd {
-      border-color: var(--notes-primary);
-      color: var(--notes-primary);
+      background: var(--notes-fill-hover);
+      color: var(--notes-text);
     }
 
     @media (hover: none) {
@@ -706,6 +796,15 @@
     &:hover {
       background: var(--notes-primary-hover);
     }
+  }
+
+  // in the header, the one colored button: a capsule
+  &__header &__create {
+    height: 2.25rem;
+    padding: 0 1rem 0 0.8rem;
+    border-radius: 999px;
+    box-shadow: 0 1px 2px rgba(var(--notes-primary-rgb), 0.35),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .notes-gallery--dark &__create {
