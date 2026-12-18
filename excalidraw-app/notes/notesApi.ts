@@ -62,6 +62,10 @@ export type Folder = {
   noteCount: number;
 };
 
+/** id (in the URL and the search) of the gallery's "Favoritas": the starred
+ * notes of every folder */
+export const FAVORITES_FOLDER_ID = "favoritas";
+
 /** separates the folders of a path, e.g. "Trabalho › Clientes" */
 export const FOLDER_PATH_SEPARATOR = " › ";
 
@@ -158,10 +162,16 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
 
 export const notesApi = {
   list: () => request<NoteSummary[]>("/notes"),
-  /** every note, by title and by the text written in its drawing */
-  search: (query: string, init?: RequestInit) =>
+  /**
+   * every note, by title and by the text written in its drawing. `folderId`:
+   * only in that folder and the folders inside it ("favoritas": the starred
+   * notes)
+   */
+  search: (query: string, init?: RequestInit, folderId?: string | null) =>
     request<SearchResult[]>(
-      `/notes/search?q=${encodeURIComponent(query)}`,
+      `/notes/search?q=${encodeURIComponent(query)}${
+        folderId ? `&folder=${encodeURIComponent(folderId)}` : ""
+      }`,
       init,
     ),
   get: (id: string) => request<Note>(`/notes/${id}`),

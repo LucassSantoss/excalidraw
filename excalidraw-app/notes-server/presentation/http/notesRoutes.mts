@@ -14,7 +14,11 @@ export const createNotesRoutes =
   async ({ req, res, method, id, action }: RouteRequest) => {
     if (id === "search" && !action && method === "GET") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;
-      return sendJSON(res, 200, notes.search(query.get("q")));
+      return sendJSON(
+        res,
+        200,
+        notes.search(query.get("q"), query.get("folder")),
+      );
     }
     if (id === "daily" && !action && method === "GET") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;

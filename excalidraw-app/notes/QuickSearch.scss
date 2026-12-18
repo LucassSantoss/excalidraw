@@ -11,6 +11,10 @@
   --qs-accent: #5b57d1;
   --qs-thumbnail-bg: #ffffff;
   --qs-scrim: rgba(20, 20, 40, 0.12);
+  --qs-chip: rgba(0, 0, 0, 0.06);
+  --qs-folder-back: #d9d9df;
+  --qs-folder-front: #e9e9ee;
+  --qs-folder-icon: #74747f;
 
   position: fixed;
   inset: 0;
@@ -37,6 +41,10 @@
     --qs-accent: #a8a5ff;
     --qs-thumbnail-bg: #f1f1f4;
     --qs-scrim: rgba(0, 0, 0, 0.28);
+    --qs-chip: rgba(255, 255, 255, 0.1);
+    --qs-folder-back: #3a3a43;
+    --qs-folder-front: #4a4a54;
+    --qs-folder-icon: #c4c4ce;
   }
 
   * {
@@ -106,6 +114,67 @@
       &::placeholder {
         color: var(--qs-text-muted);
       }
+    }
+  }
+
+  // the folder being searched, before what's typed
+  &__scope {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 55%;
+    height: 2rem;
+    padding: 0 0.25rem 0 0.6rem;
+    border-radius: 1rem;
+    background: var(--qs-chip);
+    color: var(--qs-text);
+    font-size: 0.95rem;
+    white-space: nowrap;
+    animation: quick-search-chip-in 0.28s cubic-bezier(0.2, 1.2, 0.35, 1);
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+      color: var(--qs-text-muted);
+    }
+  }
+
+  &__scope-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--qs-text-muted);
+  }
+
+  &__scope-name {
+    flex-shrink: 0;
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+  }
+
+  &__scope-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--qs-text-muted);
+    font: inherit;
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--qs-selection);
+      color: var(--qs-text);
     }
   }
 
@@ -206,6 +275,143 @@
     }
   }
 
+  // "open in the gallery"
+  &__thumbnail--icon {
+    background: var(--qs-chip);
+
+    > svg {
+      width: 1.3rem;
+      height: 1.3rem;
+      color: var(--qs-text-muted);
+    }
+  }
+
+  // a small folder, its most recent notes peeking out of it
+  &__folder-tile {
+    position: relative;
+    flex-shrink: 0;
+    width: 3.5rem;
+    height: 2.625rem;
+  }
+
+  // the back of the folder, with its tab
+  &__folder-tile::before,
+  &__folder-tile::after {
+    content: "";
+    position: absolute;
+    background: var(--qs-folder-back);
+  }
+
+  &__folder-tile::before {
+    left: 0.2rem;
+    top: 0.18rem;
+    width: 1.3rem;
+    height: 0.6rem;
+    border-radius: 0.3rem 0.3rem 0 0;
+  }
+
+  &__folder-tile::after {
+    inset: 0.42rem 0.2rem 0.1rem;
+    border-radius: 0.2rem 0.4rem 0.4rem 0.4rem;
+  }
+
+  &__folder-paper {
+    position: absolute;
+    z-index: 1;
+    left: 0.75rem;
+    top: 0.3rem;
+    width: 1.9rem;
+    height: 1.4rem;
+    overflow: hidden;
+    border-radius: 0.18rem;
+    background: var(--qs-thumbnail-bg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transform: rotate(-5deg);
+    transition: transform 0.25s cubic-bezier(0.2, 1.3, 0.4, 1);
+
+    & + & {
+      left: 1.25rem;
+      top: 0.22rem;
+      transform: rotate(6deg);
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top left;
+    }
+  }
+
+  &__folder-front {
+    position: absolute;
+    z-index: 2;
+    inset: 1.05rem 0.2rem 0.1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.35rem;
+    background: var(--qs-folder-front);
+    box-shadow: inset 0 1px 0 var(--qs-glass-highlight),
+      0 -1px 3px rgba(0, 0, 0, 0.12);
+    color: var(--qs-folder-icon);
+
+    svg {
+      width: 0.95rem;
+      height: 0.95rem;
+    }
+  }
+
+  &__folder-tile--favorites &__folder-front svg {
+    color: #f59f00;
+    fill: #fcc419;
+  }
+
+  // the notes rise out of the folder picked
+  &__result--active &__folder-paper {
+    transform: translateY(-0.18rem) rotate(-7deg);
+
+    & + .quick-search__folder-paper {
+      transform: translateY(-0.12rem) rotate(9deg);
+    }
+  }
+
+  // opens the folder within the search
+  &__enter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--qs-text-muted);
+    opacity: 0.55;
+    cursor: pointer;
+    transition: opacity 0.15s, background-color 0.15s;
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+
+    &:hover {
+      background: var(--qs-selection);
+      color: var(--qs-text);
+    }
+  }
+
+  &__result--active &__enter {
+    opacity: 1;
+  }
+
+  &__hint {
+    flex-shrink: 0;
+  }
+
   &__text {
     flex: 1;
     display: flex;
@@ -294,7 +500,8 @@
     }
 
     &__footer,
-    &__input kbd {
+    &__input kbd,
+    &__hint {
       display: none;
     }
   }
@@ -307,6 +514,13 @@
   }
   45% {
     opacity: 1;
+  }
+}
+
+@keyframes quick-search-chip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px) scale(0.9);
   }
 }
 
@@ -327,11 +541,13 @@
 @media (prefers-reduced-motion: reduce) {
   .quick-search,
   .quick-search__panel,
-  .quick-search__footer {
+  .quick-search__footer,
+  .quick-search__scope {
     animation: none !important;
   }
 
-  .quick-search__selection {
+  .quick-search__selection,
+  .quick-search__folder-paper {
     transition: none;
   }
 }

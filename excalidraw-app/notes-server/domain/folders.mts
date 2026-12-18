@@ -66,3 +66,22 @@ export const assertFolderAcceptsNote = (
     throw new ForbiddenError("only daily notes can be in this folder");
   }
 };
+
+/** the ids of `folderId` and of every folder inside it, however deep */
+export const getFolderWithSubfolders = (
+  folders: readonly Pick<Folder, "id" | "parentId">[],
+  folderId: string,
+) => {
+  const ids = new Set([folderId]);
+  // a folder's parent may come after it: repeats until nothing is added
+  for (let added = true; added; ) {
+    added = false;
+    for (const folder of folders) {
+      if (folder.parentId && ids.has(folder.parentId) && !ids.has(folder.id)) {
+        ids.add(folder.id);
+        added = true;
+      }
+    }
+  }
+  return ids;
+};

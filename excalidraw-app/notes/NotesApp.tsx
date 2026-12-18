@@ -312,6 +312,7 @@ export const NotesApp = () => {
             theme={editorTheme}
             initialQuery={searchQuery}
             onOpenNote={openNote}
+            onOpenFolder={openFolder}
             onClose={() => setSearchQuery(null)}
           />
         )}
