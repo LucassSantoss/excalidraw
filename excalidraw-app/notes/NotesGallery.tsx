@@ -513,6 +513,8 @@ export const NotesGallery = ({
   const [lastToggledId, setLastToggledId] = useState<string | null>(null);
   const { prompt, confirm, dialog } = usePromptDialog();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  // the header gets a hairline once the notes scroll under it
+  const [isScrolled, setIsScrolled] = useState(false);
 
   // dragging a note: the pill following the pointer, the folder under it
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -1315,10 +1317,15 @@ export const NotesGallery = ({
         "notes-gallery--dragging": !!draggedNoteId,
         "notes-gallery--selecting": isSelecting,
       })}
+      onScroll={(event) => setIsScrolled(event.currentTarget.scrollTop > 4)}
     >
-      <header className="notes-gallery__header">
+      <header
+        className={clsx("notes-gallery__header", {
+          "notes-gallery__header--scrolled": isScrolled,
+        })}
+      >
         <div className="notes-gallery__history">
-          <HistoryButtons className="notes-gallery__secondary" />
+          <HistoryButtons className="notes-gallery__history-button" />
         </div>
         {currentFolder ? (
           <nav className="notes-gallery__breadcrumb" aria-label="Pastas">
@@ -1391,21 +1398,22 @@ export const NotesGallery = ({
         </label>
         <button
           type="button"
-          className="notes-gallery__secondary"
+          className="notes-gallery__tool"
           onClick={openDailyNote}
-          title='Abre a nota de hoje na pasta "Notas Diárias", criando-a se ainda não existir'
+          title='Nota de hoje: abre a nota de hoje na pasta "Notas Diárias", criando-a se ainda não existir'
+          aria-label="Nota de hoje"
         >
           {calendarIcon}
-          Nota de hoje
         </button>
         {!currentFolder && (
           <button
             type="button"
-            className="notes-gallery__secondary"
+            className="notes-gallery__tool"
             onClick={createFolder}
+            title="Nova pasta"
+            aria-label="Nova pasta"
           >
             {folderPlusIcon}
-            Nova pasta
           </button>
         )}
         {!currentFolder?.kind && (
@@ -1420,7 +1428,7 @@ export const NotesGallery = ({
         )}
         <button
           type="button"
-          className="notes-gallery__secondary notes-gallery__settings"
+          className="notes-gallery__tool notes-gallery__settings"
           onClick={() => setIsSettingsOpen(true)}
           title="Configurações (atalhos, backup das notas)"
           aria-label="Configurações"
