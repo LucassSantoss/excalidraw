@@ -10,7 +10,7 @@ import {
 } from "@excalidraw/excalidraw";
 import { isLocalLink } from "@excalidraw/common";
 import { clearAppStateForLocalStorage } from "@excalidraw/excalidraw/appState";
-import { gridIcon, searchIcon } from "@excalidraw/excalidraw/components/icons";
+import { searchIcon } from "@excalidraw/excalidraw/components/icons";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -30,6 +30,7 @@ import { useHandleAppTheme } from "../useHandleAppTheme";
 import { takeOpenedFromBacklinks } from "./backlinks";
 import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
+import { homeIcon } from "./icons";
 import {
   IndexedDBLibraryMigrationAdapter,
   SQLiteLibraryAdapter,
@@ -796,10 +797,12 @@ export const NoteEditor = ({
             >
               {isMobile ? "" : SAVE_STATUS_LABELS[saver.status]}
             </span>
-            <HistoryButtons className="note-editor__back note-editor__history" />
+            <div className="note-editor__group">
+              <HistoryButtons className="note-editor__button" />
+            </div>
             <button
               type="button"
-              className="note-editor__back"
+              className="note-editor__button note-editor__button--alone"
               onClick={() => onOpenSearch()}
               title={`Buscar notas (${formatShortcut(searchShortcut)})`}
               aria-label="Buscar notas"
@@ -808,18 +811,18 @@ export const NoteEditor = ({
             </button>
             <button
               type="button"
-              className="note-editor__back"
+              className="note-editor__button note-editor__button--alone"
               onClick={close}
               title="Voltar para a galeria"
+              aria-label="Voltar para a galeria"
             >
-              {gridIcon}
-              {!isMobile && <span>Galeria</span>}
+              {homeIcon}
             </button>
           </div>
         )}
       >
         <MainMenu>
-          <MainMenu.Item icon={gridIcon} onSelect={close}>
+          <MainMenu.Item icon={homeIcon} onSelect={close}>
             Voltar para a galeria
           </MainMenu.Item>
           <MainMenu.Separator />
