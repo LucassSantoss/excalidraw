@@ -65,13 +65,13 @@ No `PUT`:
 
 | Método | Rota | Corpo |
 | --- | --- | --- |
-| GET, POST | `/api/folders` | POST: `{ name }` |
-| PUT, DELETE | `/api/folders/:id` | PUT: `{ name }` |
+| GET, POST | `/api/folders` | POST: `{ name, parentId? }` (`parentId` cria a pasta dentro de outra) |
+| PUT, DELETE | `/api/folders/:id` | PUT: `{ name?, parentId? }` (`parentId` move a pasta; `null` leva para a raiz) |
 | GET, PUT | `/api/library` | PUT: `{ libraryItems: [...] }` |
 | GET | `/api/color-defaults` |  |
 | PUT | `/api/color-defaults/:slot` | `{ defaults: (string \| null)[] }` |
 
-A pasta de notas diárias (`kind: "daily"`) só aceita notas diárias e não pode ser renomeada nem apagada. Ela continua no banco quando fica vazia; só a galeria deixa de mostrá-la. Apagar uma pasta devolve as notas dela à raiz.
+Pastas podem ficar dentro de pastas (`parentId`, `null` na raiz). Uma pasta não pode ir para dentro dela mesma nem de uma pasta que está dentro dela (400). A pasta de notas diárias (`kind: "daily"`) fica na raiz, só aceita notas diárias, não guarda pastas (403) e não pode ser renomeada, movida nem apagada. Ela continua no banco quando fica vazia; só a galeria deixa de mostrá-la. Apagar uma pasta não apaga nada do que está dentro: as notas e as pastas dela sobem um nível, para a pasta de cima (ou para a raiz).
 
 A pasta **Favoritas** não existe no banco nem em `/api/folders`: a galeria lista nela as notas com `isFavorite` de todas as pastas, e a mostra só enquanto houver alguma.
 

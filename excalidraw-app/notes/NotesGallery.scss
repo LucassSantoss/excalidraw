@@ -22,6 +22,9 @@
   --notes-pocket-line: rgba(255, 255, 255, 0.95);
   --notes-pocket-edge: rgba(0, 0, 0, 0.07);
   --notes-paper-shadow: rgba(30, 30, 60, 0.16);
+  // a folder inside a folder, peeking out like a note
+  --notes-folder-mini: #e8e8f0;
+  --notes-folder-mini-tab: #dcdce6;
   --notes-ghost: rgba(255, 255, 255, 0.74);
   --notes-ghost-border: rgba(0, 0, 0, 0.08);
   --notes-ghost-highlight: rgba(255, 255, 255, 0.7);
@@ -61,6 +64,8 @@
     --notes-pocket-line: rgba(255, 255, 255, 0.14);
     --notes-pocket-edge: rgba(255, 255, 255, 0.06);
     --notes-paper-shadow: rgba(0, 0, 0, 0.45);
+    --notes-folder-mini: #4a4a56;
+    --notes-folder-mini-tab: #42424d;
     --notes-ghost: rgba(36, 36, 42, 0.72);
     --notes-ghost-border: rgba(255, 255, 255, 0.12);
     --notes-ghost-highlight: rgba(255, 255, 255, 0.07);
@@ -176,6 +181,26 @@
       line-height: inherit;
     }
 
+    // the folders between the root and the current one: they get narrower
+    // (cut with "…") before the current folder's name does
+    > svg + .notes-gallery__crumb {
+      flex-shrink: 1;
+      min-width: 4rem;
+      max-width: 14rem;
+      margin-left: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    h1 {
+      flex-shrink: 0;
+      max-width: 60%;
+    }
+
+    &--deep .notes-gallery__crumb {
+      font-size: 1.2rem;
+    }
+
     // narrow screens: a smaller path, and the folder name wraps instead of
     // being cut off
     @media (max-width: 600px) {
@@ -214,6 +239,11 @@
 
     .notes-gallery--dragging & {
       border-color: var(--notes-border);
+    }
+
+    // the folders hidden in a long path
+    &--more {
+      margin-left: 0;
     }
 
     &--drop-target,
@@ -361,6 +391,21 @@
       animation: notes-folder-bump 0.5s cubic-bezier(0.3, 0.7, 0.3, 1.4);
     }
 
+    &[draggable="true"] {
+      cursor: grab;
+    }
+
+    // being dragged (the pill follows the pointer)
+    &--dragging {
+      opacity: 0.32;
+      scale: 0.97;
+    }
+
+    // dropped into another folder
+    &--leaving {
+      animation: notes-card-leave 0.28s ease-in both;
+    }
+
     &:hover .notes-gallery__folder-actions,
     &:focus-within .notes-gallery__folder-actions {
       opacity: 1;
@@ -465,6 +510,50 @@
     // still flying into the pocket
     &--landing {
       opacity: 0;
+    }
+
+    // a folder inside: a little folder with a tab and its name
+    &--folder {
+      overflow: visible;
+      background: var(--notes-folder-mini);
+      box-shadow: 0 1px 2px var(--notes-paper-shadow),
+        0 6px 14px var(--notes-paper-shadow);
+
+      &::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: -0.4rem;
+        width: 45%;
+        height: 0.7rem;
+        border-radius: 0.4rem 0.55rem 0 0;
+        background: var(--notes-folder-mini-tab);
+      }
+    }
+  }
+
+  &__folder-paper-folder {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.4rem 0.45rem;
+    color: var(--notes-text);
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-align: left;
+
+    svg {
+      flex-shrink: 0;
+      width: 0.85rem;
+      height: 0.85rem;
+      color: var(--notes-text-muted);
+    }
+
+    span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
   }
 
@@ -629,6 +718,21 @@
     }
   }
 
+  // a folder being dragged: its icon in place of a thumbnail
+  &__ghost-thumbnail--folder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-color: transparent;
+    background: var(--notes-folder-mini);
+    color: var(--notes-text-muted);
+
+    svg {
+      width: 1.2rem;
+      height: 1.2rem;
+    }
+  }
+
   &__ghost-meta {
     display: flex;
     flex-direction: column;
@@ -697,6 +801,12 @@
     height: 2.25rem;
     min-width: min(20rem, 100%);
     border-radius: 999px;
+
+    // a deep path takes the room first
+    .notes-gallery__header:has(.notes-gallery__breadcrumb--deep) & {
+      width: min(14rem, 100%);
+      min-width: 0;
+    }
     background: var(--notes-fill);
     color: var(--notes-text-muted);
     transition: background 0.2s, box-shadow 0.2s;

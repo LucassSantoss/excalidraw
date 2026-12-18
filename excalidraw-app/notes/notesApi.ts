@@ -50,13 +50,59 @@ export type Folder = {
   id: string;
   name: string;
   /**
-   * set for app-managed folders (can't be renamed or deleted). "favorites"
-   * isn't stored: the gallery lists the starred notes from every folder in it
+   * set for app-managed folders (can't be renamed, moved or deleted, and
+   * hold no folders). "favorites" isn't stored: the gallery lists the
+   * starred notes from every folder in it
    */
   kind: "daily" | "favorites" | null;
+  /** the folder holding this one (`null`: at the root) */
+  parentId: string | null;
   createdAt: number;
+  /** notes directly inside (not in its subfolders) */
   noteCount: number;
 };
+
+/** separates the folders of a path, e.g. "Trabalho › Clientes" */
+export const FOLDER_PATH_SEPARATOR = " › ";
+
+/** the folders from the root down to `folderId`, itself included */
+export const getFolderAncestry = (
+  folders: readonly Folder[],
+  folderId: string | null,
+) => {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const path: Folder[] = [];
+  // a broken chain (or a loop) stops the walk instead of hanging
+  for (
+    let folder = folderId ? byId.get(folderId) : undefined;
+    folder && !path.includes(folder);
+    folder = folder.parentId ? byId.get(folder.parentId) : undefined
+  ) {
+    path.unshift(folder);
+  }
+  return path;
+};
+
+/** each folder's full path, e.g. "Trabalho › Clientes", by id */
+export const getFolderPaths = (folders: readonly Folder[]) =>
+  new Map(
+    folders.map((folder) => [
+      folder.id,
+      getFolderAncestry(folders, folder.id)
+        .map((folder) => folder.name)
+        .join(FOLDER_PATH_SEPARATOR),
+    ]),
+  );
+
+/** whether `folderId` is `ancestorId` or a folder inside it, however deep */
+export const isFolderInside = (
+  folders: readonly Folder[],
+  folderId: string | null,
+  ancestorId: string,
+) =>
+  getFolderAncestry(folders, folderId).some(
+    (folder) => folder.id === ancestorId,
+  );
 
 export type Note = NoteSummary & {
   elements: ExcalidrawElement[];
@@ -181,17 +227,24 @@ export const notesApi = {
 
 export const foldersApi = {
   list: () => request<Folder[]>("/folders"),
-  create: (name: string) =>
+  /** `parentId`: the folder to create it in (`null`: the root) */
+  create: (name: string, parentId: string | null = null) =>
     request<Folder>("/folders", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, parentId }),
     }),
   rename: (id: string, name: string) =>
     request<Folder>(`/folders/${id}`, {
       method: "PUT",
       body: JSON.stringify({ name }),
     }),
-  /** notes inside are moved out of the folder, not deleted */
+  /** into another folder (`null`: to the root) */
+  move: (id: string, parentId: string | null) =>
+    request<Folder>(`/folders/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ parentId }),
+    }),
+  /** what's inside (notes and folders) moves up one level, not deleted */
   remove: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
 };
 

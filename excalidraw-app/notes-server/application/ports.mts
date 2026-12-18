@@ -66,10 +66,13 @@ export interface FoldersRepository {
     id: string;
     name: string;
     kind: string | null;
+    parentId: string | null;
     now: number;
   }): void;
   rename(id: string, name: string): void;
-  /** its notes go back to the root */
+  /** moves the folder into `parentId` (`null`: the root) */
+  move(id: string, parentId: string | null): void;
+  /** its notes and folders move up into its parent, then it's deleted */
   delete(id: string): void;
 }
 
