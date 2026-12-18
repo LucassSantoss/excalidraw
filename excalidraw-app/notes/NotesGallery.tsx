@@ -75,15 +75,43 @@ const distanceToRect = (rect: DOMRect, x: number, y: number) =>
   );
 
 // the browser's drag image is replaced by `DragGhost`, which follows the
-// pointer: an empty image hides it
+// pointer: an empty image hides it. It has to be loaded before the drag
+// starts (else the browser shows the whole card), so the gallery loads it
+// when it opens
 let emptyDragImage: HTMLImageElement | null = null;
 const getEmptyDragImage = () => {
   if (!emptyDragImage) {
-    emptyDragImage = new Image();
+    emptyDragImage = new Image(1, 1);
     emptyDragImage.src =
       "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   }
   return emptyDragImage;
+};
+
+// an element the browser can snapshot right away, in case the image is
+// somehow not loaded yet: it renders nothing
+let emptyDragElement: HTMLElement | null = null;
+const getEmptyDragElement = () => {
+  if (!emptyDragElement || !emptyDragElement.isConnected) {
+    emptyDragElement = document.createElement("div");
+    emptyDragElement.setAttribute("aria-hidden", "true");
+    emptyDragElement.style.cssText =
+      "position:fixed;top:0;left:-10px;width:1px;height:1px;opacity:0;pointer-events:none";
+    document.body.append(emptyDragElement);
+  }
+  return emptyDragElement;
+};
+
+const hideDragImage = (dataTransfer: DataTransfer) => {
+  if (!dataTransfer.setDragImage) {
+    return;
+  }
+  const image = getEmptyDragImage();
+  dataTransfer.setDragImage(
+    image.complete && image.naturalWidth ? image : getEmptyDragElement(),
+    0,
+    0,
+  );
 };
 
 const pluralizeNotes = (count: number) =>
@@ -207,7 +235,7 @@ const NoteCard = ({
     onDragStart={(event) => {
       event.dataTransfer.setData(NOTE_DRAG_TYPE, note.id);
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setDragImage?.(getEmptyDragImage(), 0, 0);
+      hideDragImage(event.dataTransfer);
       onDragStart(event);
     }}
     onDragEnd={onDragEnd}
@@ -306,6 +334,8 @@ const FolderCard = forwardRef<
     count: number;
     /** the note arriving after a drop, falling into place */
     arrivedNoteId: string | null;
+    /** the note flying into the pocket, shown once it arrives */
+    landingNoteId: string | null;
     isDropTarget: boolean;
     isDropDisabled: boolean;
     /** a note was dropped: held open while it goes in */
@@ -325,6 +355,7 @@ const FolderCard = forwardRef<
       papers,
       count,
       arrivedNoteId,
+      landingNoteId,
       isDropTarget,
       isDropDisabled,
       isLanding,
@@ -365,6 +396,8 @@ const FolderCard = forwardRef<
                 className={clsx("notes-gallery__folder-paper", {
                   "notes-gallery__folder-paper--arrived":
                     note.id === arrivedNoteId,
+                  "notes-gallery__folder-paper--landing":
+                    note.id === landingNoteId,
                 })}
               >
                 {note.hasThumbnail && (
@@ -484,7 +517,7 @@ export const NotesGallery = ({
   // dragging a note: the pill following the pointer, the folder under it
   const ghostRef = useRef<HTMLDivElement>(null);
   const [ghostNoteId, setGhostNoteId] = useState<string | null>(null);
-  const pointerRef = useRef({ x: 0, y: 0, lastX: 0 });
+  const pointerRef = useRef({ x: 0, y: 0 });
   const folderElementsRef = useRef(new Map<string, HTMLLIElement>());
   const [hoveredFolder, setHoveredFolder] = useState<{
     id: string;
@@ -526,6 +559,11 @@ export const NotesGallery = ({
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // loaded before the first drag
+  useEffect(() => {
+    getEmptyDragImage();
+  }, []);
 
   useMissingThumbnails(
     notes,
@@ -787,8 +825,9 @@ export const NotesGallery = ({
       ".notes-gallery__folder-pocket",
     );
     const ghost = ghostRef.current;
+    // the note moves while the pill is still flying, so the grid closes
+    // the gap at the same time (its paper shows once the pill lands)
     const settle = () => {
-      setGhostNoteId(null);
       rememberGridPositions();
       moveNote(noteId, folderId);
       setDroppedInto((droppedInto) => {
@@ -801,6 +840,7 @@ export const NotesGallery = ({
       });
     };
     if (!pocket || !ghost || prefersReducedMotion()) {
+      setGhostNoteId(null);
       settle();
       resetFolderProximity();
       return;
@@ -809,30 +849,30 @@ export const NotesGallery = ({
     const rect = pocket.getBoundingClientRect();
     const x = rect.left + rect.width / 2 - 26;
     const y = rect.top - 20;
+    // starts moving at once (no pause when the button is released)
     const flight = ghost.animate(
       [
         { transform: ghost.style.transform, opacity: 1 },
         {
-          transform: `translate(${x}px, ${y - 18}px) rotate(0deg) scale(.42)`,
+          transform: `translate(${x}px, ${y - 14}px) rotate(0deg) scale(.46)`,
           opacity: 0.95,
-          offset: 0.65,
+          offset: 0.6,
         },
-        { transform: `translate(${x}px, ${y + 16}px) scale(.18)`, opacity: 0 },
+        { transform: `translate(${x}px, ${y + 16}px) scale(.2)`, opacity: 0 },
       ],
-      { duration: 460, easing: "cubic-bezier(.45,0,.2,1)", fill: "forwards" },
+      { duration: 380, easing: "cubic-bezier(.22,.75,.3,1)", fill: "forwards" },
     );
+    later(settle, 200);
     flight.onfinish = () => {
-      settle();
+      setGhostNoteId(null);
+      setLanding(null);
       setArrived({ folderId, noteId });
-      later(() => {
-        setLanding(null);
-        setClosingFolderId(folderId);
-        resetFolderProximity();
-      }, 170);
+      setClosingFolderId(folderId);
+      resetFolderProximity();
       later(() => {
         setClosingFolderId(null);
         setArrived(null);
-      }, 820);
+      }, 650);
     };
   };
 
@@ -862,45 +902,82 @@ export const NotesGallery = ({
     flight.onfinish = () => setGhostNoteId(null);
   };
 
-  // while dragging a note: the pill follows the pointer and the folders
-  // nearby open, more as it gets closer
+  // while dragging a note: the pill glides after the pointer and the
+  // folders nearby open, more as it gets closer. One loop per frame does it
+  // all: reads first (the folders' places, kept from the start of the drag),
+  // then writes, and only what changed
   useEffect(() => {
     if (!draggedNote) {
       return;
     }
     let frame = 0;
-    let settleTimer = 0;
-    const update = () => {
-      frame = 0;
-      const pointer = pointerRef.current;
-      const speed = pointer.x - pointer.lastX;
-      pointer.lastX = pointer.x;
-      placeGhost(
-        pointer.x,
-        pointer.y,
-        Math.max(-6, Math.min(6, speed * 0.35)),
-        1.02,
+    let lastTime = 0;
+    const pill = {
+      x: pointerRef.current.x,
+      y: pointerRef.current.y,
+      rotation: 0,
+    };
+    let folderRects = new Map<string, DOMRect>();
+    const measureFolders = () => {
+      folderRects = new Map(
+        [...folderElementsRef.current].map(([id, element]) => [
+          id,
+          element.getBoundingClientRect(),
+        ]),
       );
+    };
+    measureFolders();
+    const written = new Map<string, string>();
+    const write = (element: HTMLElement, key: string, value: string) => {
+      const id = `${element.dataset.folderId}:${key}`;
+      if (written.get(id) !== value) {
+        written.set(id, value);
+        element.style.setProperty(key, value);
+      }
+    };
+    let lastPointer = { x: NaN, y: NaN };
+    // how open each folder is, easing toward where the pointer says (CSS
+    // transitions restarted every frame would wobble)
+    const openness = new Map<
+      string,
+      { p: number; t: number; P: number; T: number }
+    >();
+
+    const easeFolders = (frames: number) => {
+      const ease = 1 - Math.pow(1 - 0.3, frames);
+      openness.forEach((state, id) => {
+        const element = folderElementsRef.current.get(id);
+        if (!element) {
+          return;
+        }
+        state.p += (state.P - state.p) * ease;
+        state.t += (state.T - state.t) * ease;
+        if (Math.abs(state.P - state.p) < 0.002) {
+          state.p = state.P;
+        }
+        if (Math.abs(state.T - state.t) < 0.002) {
+          state.t = state.T;
+        }
+        write(element, "--p", state.p.toFixed(3));
+        write(element, "--t", state.t.toFixed(3));
+      });
+    };
+
+    const updateFolders = () => {
+      const pointer = pointerRef.current;
       let hovered: { id: string; canDrop: boolean } | null = null;
-      folderElementsRef.current.forEach((element, id) => {
+      folderRects.forEach((rect, id) => {
         const folder = galleryFolders.find((folder) => folder.id === id);
         if (!folder) {
           return;
         }
         const canDrop = canMoveNoteTo(draggedNote, folder);
-        const distance = distanceToRect(
-          element.getBoundingClientRect(),
-          pointer.x,
-          pointer.y,
-        );
+        const distance = distanceToRect(rect, pointer.x, pointer.y);
         const isInside = distance === 0;
-        element.style.setProperty(
-          "--p",
-          canDrop
-            ? Math.max(0, 1 - distance / FOLDER_OPEN_RADIUS).toFixed(3)
-            : "0",
-        );
-        element.style.setProperty("--t", isInside && canDrop ? "1" : "0");
+        const state = openness.get(id) ?? { p: 0, t: 0, P: 0, T: 0 };
+        state.P = canDrop ? Math.max(0, 1 - distance / FOLDER_OPEN_RADIUS) : 0;
+        state.T = isInside && canDrop ? 1 : 0;
+        openness.set(id, state);
         if (isInside) {
           hovered = { id, canDrop };
         }
@@ -921,6 +998,29 @@ export const NotesGallery = ({
         element?.classList.add("notes-gallery__folder--shake");
       }
     };
+
+    const tick = (time: number) => {
+      // the same feel at 60 and 120 frames a second
+      const frames = lastTime ? Math.min((time - lastTime) / 16.7, 3) : 1;
+      lastTime = time;
+      const pointer = pointerRef.current;
+      const follow = 1 - Math.pow(1 - 0.45, frames);
+      const dx = (pointer.x - pill.x) * follow;
+      pill.x += dx;
+      pill.y += (pointer.y - pill.y) * follow;
+      // tilts with the speed, and levels smoothly when it stops
+      const tilt = Math.max(-7, Math.min(7, (dx / frames) * 0.5));
+      pill.rotation += (tilt - pill.rotation) * (1 - Math.pow(0.8, frames));
+      placeGhost(pill.x, pill.y, pill.rotation, 1.02);
+      if (pointer.x !== lastPointer.x || pointer.y !== lastPointer.y) {
+        lastPointer = { x: pointer.x, y: pointer.y };
+        updateFolders();
+      }
+      easeFolders(frames);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+
     const onDragOver = (event: DragEvent) => {
       // the last `drag` events of a drop can come at (0, 0)
       if (!event.clientX && !event.clientY) {
@@ -928,21 +1028,20 @@ export const NotesGallery = ({
       }
       pointerRef.current.x = event.clientX;
       pointerRef.current.y = event.clientY;
-      if (!frame) {
-        frame = requestAnimationFrame(update);
-      }
-      // the pill tilts while moving, and levels when the pointer stops
-      clearTimeout(settleTimer);
-      settleTimer = window.setTimeout(() => {
-        pointerRef.current.lastX = pointerRef.current.x;
-        placeGhost(pointerRef.current.x, pointerRef.current.y, 0, 1.02);
-      }, 90);
+    };
+    // the folders move if the gallery scrolls or the window changes size
+    const onLayoutChange = () => {
+      measureFolders();
+      lastPointer = { x: NaN, y: NaN };
     };
     document.addEventListener("dragover", onDragOver);
+    window.addEventListener("scroll", onLayoutChange, true);
+    window.addEventListener("resize", onLayoutChange);
     return () => {
       document.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("scroll", onLayoutChange, true);
+      window.removeEventListener("resize", onLayoutChange);
       cancelAnimationFrame(frame);
-      clearTimeout(settleTimer);
     };
     // the folders and note at the start of the drag
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -955,24 +1054,21 @@ export const NotesGallery = ({
       return;
     }
     const { x, y } = pointerRef.current;
-    placeGhost(x, y);
+    placeGhost(x, y, 0, 1.02);
     if (!prefersReducedMotion()) {
+      // `scale` and not `transform`: the drag loop keeps moving it meanwhile
       ghost.animate(
         [
-          { opacity: 0, transform: `${ghost.style.transform} scale(.85)` },
-          { opacity: 1, transform: ghost.style.transform },
+          { opacity: 0, scale: "0.8" },
+          { opacity: 1, scale: "1" },
         ],
-        { duration: 180, easing: "cubic-bezier(.2,.9,.3,1.3)" },
+        { duration: 200, easing: "cubic-bezier(.2,.9,.3,1.25)" },
       );
     }
   }, [ghostNoteId]);
 
   const startDrag = (note: NoteSummary, event: React.DragEvent) => {
-    pointerRef.current = {
-      x: event.clientX,
-      y: event.clientY,
-      lastX: event.clientX,
-    };
+    pointerRef.current = { x: event.clientX, y: event.clientY };
     setDraggedNoteId(note.id);
     setGhostNoteId(note.id);
   };
@@ -1373,6 +1469,9 @@ export const NotesGallery = ({
                   count={count}
                   arrivedNoteId={
                     arrived?.folderId === folder.id ? arrived.noteId : null
+                  }
+                  landingNoteId={
+                    landing?.folderId === folder.id ? landing.noteId : null
                   }
                   isDropTarget={dropTarget === folder.id}
                   isDropDisabled={isDropDisabled(folder)}
