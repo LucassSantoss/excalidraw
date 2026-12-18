@@ -397,6 +397,11 @@
     &--arrived {
       animation: notes-paper-in 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
     }
+
+    // still flying into the pocket
+    &--landing {
+      opacity: 0;
+    }
   }
 
   // the glass front, tilting forward as the folder opens
@@ -507,6 +512,16 @@
     button {
       background: var(--notes-folder-card);
     }
+  }
+
+  // while dragging, the drag loop eases the folders open frame by frame
+  &--dragging &__folder {
+    transition: border-color 0.2s, box-shadow 0.25s, opacity 0.2s;
+  }
+
+  &--dragging &__folder-paper,
+  &--dragging &__folder-pocket {
+    transition: none;
   }
 
   // the note being dragged, following the pointer
@@ -736,7 +751,7 @@
     border: 1px solid var(--notes-border);
     border-radius: 0.75rem;
     background: var(--notes-surface);
-    transition: box-shadow 0.15s, transform 0.15s;
+    transition: box-shadow 0.15s, transform 0.2s ease-out, opacity 0.2s ease-out;
 
     &:hover {
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
