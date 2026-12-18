@@ -6,6 +6,7 @@ import {
   assertFolderAcceptsNote,
   DAILY_FOLDER_KIND,
   DAILY_FOLDER_NAME,
+  getFolderWithSubfolders,
 } from "../domain/folders.mts";
 import {
   assertUpToDate,
@@ -28,6 +29,8 @@ import type {
 import type { NoteUpdate } from "../domain/notes.mts";
 
 const SEARCH_RESULTS_LIMIT = 30;
+/** searching in "Favoritas": the starred notes of every folder */
+const FAVORITES_SCOPE = "favoritas";
 
 export const createNotesService = ({
   notes,
@@ -200,13 +203,30 @@ export const createNotesService = ({
 
   return {
     list: () => notes.list(),
-    /** by title and by the text written in the drawings (see `searchNotes`) */
-    search: (query: unknown) =>
-      searchNotes(
-        notes.listSearchable(),
+    /**
+     * by title and by the text written in the drawings (see `searchNotes`).
+     * `folder`: only the notes in that folder and the folders inside it, or
+     * the starred ones for "favoritas" (the gallery's "Favoritas")
+     */
+    search: (query: unknown, folder?: unknown) => {
+      let searchable = notes.listSearchable();
+      if (folder === FAVORITES_SCOPE) {
+        searchable = searchable.filter(({ note }) => note.isFavorite);
+      } else if (typeof folder === "string" && folder) {
+        if (!folders.find(folder)) {
+          throw new NotFoundError("folder not found");
+        }
+        const scope = getFolderWithSubfolders(folders.list(), folder);
+        searchable = searchable.filter(
+          ({ note }) => !!note.folderId && scope.has(note.folderId),
+        );
+      }
+      return searchNotes(
+        searchable,
         typeof query === "string" ? query : "",
         SEARCH_RESULTS_LIMIT,
-      ),
+      );
+    },
     /** the notes that mention it with `@` (see `findBacklinks`) */
     backlinks: (id: string) => {
       find(id);

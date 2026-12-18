@@ -1480,6 +1480,47 @@ describe("notes API: search", () => {
     expect(results[0]).toMatchObject({ matchedIn: null, snippet: null });
   });
 
+  it("searches within a folder and the folders inside it", async () => {
+    const folder = async (name: string, parentId: string | null = null) =>
+      (await request("POST", "/api/folders", { name, parentId })).body;
+    const work = await folder("Trabalho");
+    const clients = await folder("Clientes", work.id);
+    const acme = await folder("Acme", clients.id);
+    const home = await folder("Casa");
+    await createNote({ title: "Plano Trabalho", folderId: work.id });
+    await tick();
+    await createNote({ title: "Plano Acme", folderId: acme.id });
+    await tick();
+    await createNote({ title: "Plano Casa", folderId: home.id });
+    await tick();
+    const loose = await createNote({ title: "Plano solto" });
+    await request("PUT", `/api/notes/${loose.id}`, { isFavorite: true });
+
+    const searchIn = async (q: string, folderId: string) =>
+      (
+        await request(
+          "GET",
+          `/api/notes/search?q=${encodeURIComponent(q)}&folder=${folderId}`,
+        )
+      ).body.map((note: { title: string }) => note.title);
+
+    // the folder's notes and those of the folders inside it, however deep
+    expect(await searchIn("plano", work.id)).toEqual([
+      "Plano Acme",
+      "Plano Trabalho",
+    ]);
+    expect(await searchIn("plano", clients.id)).toEqual(["Plano Acme"]);
+    expect(await searchIn("", home.id)).toEqual(["Plano Casa"]);
+    // "favoritas": the starred notes, wherever they are
+    expect(await searchIn("plano", "favoritas")).toEqual(["Plano solto"]);
+    // without a folder: every note
+    expect((await search("plano")).length).toBe(4);
+
+    expect(
+      await request("GET", "/api/notes/search?q=plano&folder=nope"),
+    ).toMatchObject({ status: 404, body: { error: "folder not found" } });
+  });
+
   it("indexes the drawings of existing databases", async () => {
     await stopServer();
     const old = new DatabaseSync(dbFile);

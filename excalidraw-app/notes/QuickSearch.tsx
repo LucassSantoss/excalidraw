@@ -1,3 +1,4 @@
+import { isDarwin } from "@excalidraw/common";
 import { searchIcon } from "@excalidraw/excalidraw/components/icons";
 import clsx from "clsx";
 import {
@@ -10,12 +11,24 @@ import {
 } from "react";
 
 import { getDailyNoteTitle, isTodayQuery, toISODate } from "./dailyNotes";
-import { calendarIcon, folderIcon, starIcon } from "./icons";
+import {
+  describeFolderContent,
+  findFolders,
+  getSearchFolders,
+} from "./folderSearch";
+import {
+  calendarIcon,
+  chevronRightIcon,
+  folderIcon,
+  galleryIcon,
+  starIcon,
+} from "./icons";
 import { foldersApi, getFolderPaths, notesApi } from "./notesApi";
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 
 import "./QuickSearch.scss";
 
+import type { SearchFolder } from "./folderSearch";
 import type { NoteSummary, SearchResult } from "./notesApi";
 
 const UNTITLED = "Sem título";
@@ -27,28 +40,60 @@ const prefersReducedMotion = () =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** a row of the list: today's note (found by "hoje" or "today", offered for
- * creation if missing) or a note found by the search */
+ * creation if missing), a folder, a note found by the search, or, in a folder
+ * opened in the search, the way to open it in the gallery */
 type Item =
   | { type: "today"; date: Date; note: NoteSummary | null }
+  | { type: "gallery"; folder: SearchFolder }
+  | { type: "folder"; folder: SearchFolder }
   | { type: "result"; result: SearchResult };
 
 const getItemKey = (item: Item) =>
-  item.type === "today" ? "today" : item.result.id;
+  item.type === "today"
+    ? "today"
+    : item.type === "gallery"
+    ? `gallery:${item.folder.id}`
+    : item.type === "folder"
+    ? `folder:${item.folder.id}`
+    : item.result.id;
+
+/** a folder opened in the search, and what was typed before opening it */
+type Scope = { folder: SearchFolder; query: string };
+
+const getFolderIcon = (folder: SearchFolder) =>
+  folder.kind === "daily"
+    ? calendarIcon
+    : folder.kind === "favorites"
+    ? starIcon
+    : folderIcon;
+
+const SECTION_TITLES: Record<Item["type"], string | null> = {
+  today: "Nota diária",
+  gallery: null,
+  folder: "Pastas",
+  result: "Notas",
+};
 
 /**
  * Spotlight-like search across every note, by title and by the text written
- * in the drawings: mouse or arrow keys to pick a note, Enter to open it.
+ * in the drawings, and the folders by name: mouse or arrow keys to pick one,
+ * Enter to open it (a folder opens in the gallery). Tab (or →) opens the
+ * folder picked within the search, to see and search what's inside;
+ * Backspace (or ⇧Tab) goes back up.
  */
 export const QuickSearch = ({
   theme,
   initialQuery = "",
   onOpenNote,
+  onOpenFolder,
   onClose,
 }: {
   theme: "light" | "dark";
   /** e.g. the title of a link pointing to several notes */
   initialQuery?: string;
   onOpenNote: (note: NoteSummary) => void;
+  /** shows the folder in the gallery */
+  onOpenFolder: (folderId: string) => void;
   onClose: () => void;
 }) => {
   const searchShortcut = formatShortcut(useSearchShortcut());
@@ -58,6 +103,18 @@ export const QuickSearch = ({
   const [folderNames, setFolderNames] = useState<Map<string, string>>(
     () => new Map(),
   );
+  // the folders opened in the search, from the outermost
+  const [scopes, setScopes] = useState<Scope[]>([]);
+  const scope = scopes[scopes.length - 1]?.folder ?? null;
+  // every folder, read once (`null`: not yet)
+  const foldersRef = useRef<Promise<SearchFolder[]> | null>(null);
+  // after going in or out of a folder: the rows slide in from that side, and
+  // the folder left is picked again
+  const transitionRef = useRef<{
+    direction: 1 | -1;
+    activeKey?: string;
+  } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -94,33 +151,85 @@ export const QuickSearch = ({
     ).onfinish = onClose;
   };
 
-  useEffect(() => {
-    foldersApi
-      .list()
-      .then((folders) => setFolderNames(getFolderPaths(folders)))
-      .catch(() => {});
-  }, []);
+  const loadFolders = () => {
+    if (!foldersRef.current) {
+      foldersRef.current = Promise.all([foldersApi.list(), notesApi.list()])
+        .then(([folders, notes]) => {
+          setFolderNames(getFolderPaths(folders));
+          return getSearchFolders(folders, notes);
+        })
+        .catch((error) => {
+          console.error("Failed to load the folders", error);
+          return [];
+        });
+    }
+    return foldersRef.current;
+  };
 
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
+    const hasQuery = !!query.trim();
     const timer = window.setTimeout(() => {
       const date = new Date();
       Promise.all([
-        notesApi.search(query, { signal: controller.signal }),
-        isTodayQuery(query)
+        // in a folder, with nothing typed: the notes right inside it (those
+        // of its folders are a Tab away), most recent first
+        scope && !hasQuery
+          ? notesApi.list().then((notes) =>
+              notes
+                .filter((note) =>
+                  scope.kind === "favorites"
+                    ? note.isFavorite
+                    : note.folderId === scope.id,
+                )
+                .sort((a, b) => b.updatedAt - a.updatedAt)
+                .map(
+                  (note): SearchResult => ({
+                    ...note,
+                    matchedIn: null,
+                    snippet: null,
+                  }),
+                ),
+            )
+          : notesApi.search(query, { signal }, scope?.id),
+        !scope && isTodayQuery(query)
           ? notesApi
-              .findDaily(toISODate(date), { signal: controller.signal })
+              .findDaily(toISODate(date), { signal })
               .then((note) => ({ date, note }))
           : null,
+        loadFolders(),
       ])
-        .then(([results, today]) => {
-          setItems([
+        .then(([results, today, folders]) => {
+          if (signal.aborted) {
+            return;
+          }
+          const nextItems: Item[] = [
+            ...(scope && !hasQuery
+              ? [{ type: "gallery" as const, folder: scope }]
+              : []),
             ...(today ? [{ type: "today" as const, ...today }] : []),
+            ...findFolders(folders, query, scope?.id ?? null).map(
+              (folder): Item => ({ type: "folder", folder }),
+            ),
             ...results
               .filter((result) => result.id !== today?.note?.id)
               .map((result): Item => ({ type: "result", result })),
-          ]);
-          setActiveIndex(0);
+          ];
+          setItems(nextItems);
+          const activeKey = transitionRef.current?.activeKey;
+          const activeIndex = activeKey
+            ? nextItems.findIndex((item) => getItemKey(item) === activeKey)
+            : -1;
+          // in a folder, the first of what's inside rather than "open in the
+          // gallery" (Enter would leave the search)
+          setActiveIndex(
+            activeIndex >= 0
+              ? activeIndex
+              : nextItems[0]?.type === "gallery" && nextItems.length > 1
+              ? 1
+              : 0,
+          );
         })
         .catch((error) => {
           if (error.name !== "AbortError") {
@@ -133,7 +242,66 @@ export const QuickSearch = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, scope]);
+
+  // going in or out of a folder: the rows slide in from that side
+  useLayoutEffect(() => {
+    const transition = transitionRef.current;
+    const list = listRef.current;
+    if (!transition || !items) {
+      return;
+    }
+    transitionRef.current = null;
+    if (!list || prefersReducedMotion()) {
+      return;
+    }
+    list
+      .querySelectorAll<HTMLElement>(
+        ".quick-search__result, .quick-search__section",
+      )
+      .forEach((row, index) =>
+        row.animate(
+          [
+            {
+              opacity: 0,
+              transform: `translateX(${transition.direction * 18}px)`,
+            },
+            { opacity: 1, transform: "none" },
+          ],
+          {
+            duration: 260,
+            delay: Math.min(index, 8) * 18,
+            easing: "cubic-bezier(.2,.8,.2,1)",
+            fill: "backwards",
+          },
+        ),
+      );
+  }, [items]);
+
+  /** opens the folder within the search: what's inside, searchable */
+  const enterFolder = (folder: SearchFolder) => {
+    transitionRef.current = { direction: 1 };
+    setScopes((scopes) => [...scopes, { folder, query }]);
+    setQuery("");
+    inputRef.current?.focus();
+  };
+
+  /** back to the folder above, or out of the folders (`all`), with what was
+   * typed before going in */
+  const leaveFolder = (all = false) => {
+    const left = all ? scopes[0] : scopes[scopes.length - 1];
+    if (!left) {
+      return;
+    }
+    transitionRef.current = {
+      direction: -1,
+      activeKey: `folder:${left.folder.id}`,
+    };
+    setScopes((scopes) => (all ? [] : scopes.slice(0, -1)));
+    setQuery(left.query);
+    inputRef.current?.focus();
+  };
 
   // the first results unfold below the bar, one row after the other
   useLayoutEffect(() => {
@@ -210,11 +378,19 @@ export const QuickSearch = ({
     onOpenNote(note);
   };
 
+  const openFolder = (folder: SearchFolder) => {
+    isClosingRef.current = true;
+    onClose();
+    onOpenFolder(folder.id);
+  };
+
   const [isCreatingDaily, setIsCreatingDaily] = useState(false);
 
   const open = (item: Item | undefined) => {
     if (item?.type === "result") {
       openNote(item.result);
+    } else if (item?.type === "folder" || item?.type === "gallery") {
+      openFolder(item.folder);
     } else if (item?.note) {
       openNote(item.note);
     } else if (item && !isCreatingDaily) {
@@ -230,7 +406,13 @@ export const QuickSearch = ({
     }
   };
 
-  const hasToday = items?.[0]?.type === "today";
+  const activeItem = items?.[activeIndex];
+  const hasFolders = !!items?.some((item) => item.type === "folder");
+  const scopePath = scopes.length
+    ? scope!.parentPath
+      ? `${scope!.parentPath} › `
+      : ""
+    : "";
 
   const describe = useMemo(
     () => (result: SearchResult) =>
@@ -265,11 +447,46 @@ export const QuickSearch = ({
         <div className="quick-search__glass">
           <label className="quick-search__input">
             {searchIcon}
+            {scope && (
+              <span
+                key={scope.id}
+                className="quick-search__scope"
+                title={`Buscando em ${scope.path}`}
+              >
+                {getFolderIcon(scope)}
+                {scopePath && (
+                  <span className="quick-search__scope-path">{scopePath}</span>
+                )}
+                <span className="quick-search__scope-name">{scope.name}</span>
+                <button
+                  type="button"
+                  className="quick-search__scope-close"
+                  aria-label="Buscar em todas as notas"
+                  title="Buscar em todas as notas"
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    leaveFolder(true);
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            )}
             <input
+              ref={inputRef}
               autoFocus
               value={query}
-              placeholder="Buscar notas por título ou conteúdo"
-              aria-label="Buscar notas por título ou conteúdo"
+              placeholder={
+                scope
+                  ? `Buscar em "${scope.name}"`
+                  : "Buscar notas e pastas por nome ou conteúdo"
+              }
+              aria-label={
+                scope
+                  ? `Buscar em ${scope.path}`
+                  : "Buscar notas e pastas por nome ou conteúdo"
+              }
               role="combobox"
               aria-expanded={!!items?.length}
               aria-controls="quick-search-results"
@@ -279,12 +496,37 @@ export const QuickSearch = ({
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 const count = items?.length ?? 0;
+                const input = event.currentTarget;
+                const isCaretAtEnd =
+                  input.selectionStart === input.value.length &&
+                  input.selectionEnd === input.value.length;
                 if (event.key === "ArrowDown" && count) {
                   setActiveIndex((index) => (index + 1) % count);
                 } else if (event.key === "ArrowUp" && count) {
                   setActiveIndex((index) => (index - 1 + count) % count);
+                } else if (
+                  event.key === "Enter" &&
+                  (event.metaKey || event.ctrlKey) &&
+                  scope
+                ) {
+                  // the folder being searched, in the gallery
+                  openFolder(scope);
                 } else if (event.key === "Enter") {
-                  open(items?.[activeIndex]);
+                  open(activeItem);
+                } else if (
+                  activeItem?.type === "folder" &&
+                  ((event.key === "Tab" && !event.shiftKey) ||
+                    (event.key === "ArrowRight" && isCaretAtEnd))
+                ) {
+                  enterFolder(activeItem.folder);
+                } else if (
+                  scope &&
+                  ((event.key === "Tab" && event.shiftKey) ||
+                    (event.key === "Backspace" && !input.value))
+                ) {
+                  leaveFolder();
+                } else if (event.key === "Tab") {
+                  // stays in the search
                 } else if (event.key === "Escape") {
                   close();
                 } else {
@@ -301,7 +543,9 @@ export const QuickSearch = ({
           {items && !items.length ? (
             <p className="quick-search__empty">
               {query.trim()
-                ? `Nenhuma nota encontrada para "${query.trim()}".`
+                ? scope
+                  ? `Nada encontrado em "${scope.name}" para "${query.trim()}".`
+                  : `Nenhuma nota ou pasta encontrada para "${query.trim()}".`
                 : "Nenhuma nota ainda."}
             </p>
           ) : (
@@ -310,7 +554,9 @@ export const QuickSearch = ({
               id="quick-search-results"
               className="quick-search__results"
               role="listbox"
-              aria-label={query.trim() ? "Resultados" : "Notas recentes"}
+              aria-label={
+                query.trim() || scope ? "Resultados" : "Notas recentes"
+              }
             >
               <li
                 ref={selectionRef}
@@ -318,18 +564,23 @@ export const QuickSearch = ({
                 role="presentation"
                 aria-hidden="true"
               />
-              {hasToday && (
-                <li className="quick-search__section" role="presentation">
-                  Nota diária
-                </li>
-              )}
               {items?.map((item, index) => (
                 <Fragment key={getItemKey(item)}>
-                  {item.type === "result" &&
-                    (!query.trim() || hasToday) &&
-                    (index === 0 || items[index - 1].type === "today") && (
+                  {SECTION_TITLES[item.type] &&
+                    item.type !== items[index - 1]?.type &&
+                    // the notes alone, when typing: no title needed
+                    !(
+                      item.type === "result" &&
+                      query.trim() &&
+                      items.every(
+                        (other) =>
+                          other.type === "result" || other.type === "gallery",
+                      )
+                    ) && (
                       <li className="quick-search__section" role="presentation">
-                        {query.trim() ? "Notas" : "Recentes"}
+                        {item.type === "result" && !query.trim() && !scope
+                          ? "Recentes"
+                          : SECTION_TITLES[item.type]}
                       </li>
                     )}
                   <li
@@ -339,6 +590,7 @@ export const QuickSearch = ({
                     aria-selected={index === activeIndex}
                     className={clsx("quick-search__result", {
                       "quick-search__result--active": index === activeIndex,
+                      "quick-search__result--folder": item.type === "folder",
                     })}
                     onPointerMove={() => setActiveIndex(index)}
                     onClick={() => open(item)}
@@ -348,6 +600,13 @@ export const QuickSearch = ({
                         date={item.date}
                         note={item.note}
                         isCreating={isCreatingDaily}
+                      />
+                    ) : item.type === "gallery" ? (
+                      <GalleryRow folder={item.folder} />
+                    ) : item.type === "folder" ? (
+                      <FolderRow
+                        folder={item.folder}
+                        onEnter={() => enterFolder(item.folder)}
                       />
                     ) : (
                       <ResultRow
@@ -367,11 +626,25 @@ export const QuickSearch = ({
               <kbd>↓</kbd> navegar
             </span>
             <span>
-              <kbd>Enter</kbd> abrir
+              <kbd>Enter</kbd>{" "}
+              {activeItem?.type === "folder" || activeItem?.type === "gallery"
+                ? "abrir na galeria"
+                : "abrir"}
             </span>
-            <span>
-              <kbd>{searchShortcut}</kbd> buscar de qualquer lugar
-            </span>
+            {hasFolders && (
+              <span>
+                <kbd>Tab</kbd> ver dentro
+              </span>
+            )}
+            {scope ? (
+              <span>
+                <kbd>⌫</kbd> voltar
+              </span>
+            ) : (
+              <span>
+                <kbd>{searchShortcut}</kbd> buscar de qualquer lugar
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -421,6 +694,79 @@ const ResultRow = ({
         {detail}
       </span>
     </span>
+  </>
+);
+
+/** a folder, with its most recent notes peeking out */
+const FolderTile = ({ folder }: { folder: SearchFolder }) => (
+  <span
+    className={clsx("quick-search__folder-tile", {
+      [`quick-search__folder-tile--${folder.kind}`]: folder.kind,
+    })}
+  >
+    {folder.previews.map((note) => (
+      <span key={note.id} className="quick-search__folder-paper">
+        <img
+          src={notesApi.thumbnailURL(note)}
+          alt=""
+          loading="lazy"
+          draggable={false}
+        />
+      </span>
+    ))}
+    <span className="quick-search__folder-front">{getFolderIcon(folder)}</span>
+  </span>
+);
+
+const FolderRow = ({
+  folder,
+  onEnter,
+}: {
+  folder: SearchFolder;
+  onEnter: () => void;
+}) => (
+  <>
+    <FolderTile folder={folder} />
+    <span className="quick-search__text">
+      <span className="quick-search__title">{folder.name}</span>
+      <span className="quick-search__detail">
+        {folder.parentPath || "Minhas notas"} · {describeFolderContent(folder)}
+      </span>
+    </span>
+    <button
+      type="button"
+      tabIndex={-1}
+      className="quick-search__enter"
+      aria-label={`Ver o que tem em "${folder.name}"`}
+      title="Ver o que tem dentro (Tab)"
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onEnter();
+      }}
+    >
+      {chevronRightIcon}
+    </button>
+  </>
+);
+
+/** in a folder opened in the search: shows it in the gallery */
+const GalleryRow = ({ folder }: { folder: SearchFolder }) => (
+  <>
+    <span className="quick-search__thumbnail quick-search__thumbnail--icon">
+      {galleryIcon}
+    </span>
+    <span className="quick-search__text">
+      <span className="quick-search__title">
+        {`Abrir "${folder.name}" na galeria`}
+      </span>
+      <span className="quick-search__detail">
+        {folder.path} · {describeFolderContent(folder)}
+      </span>
+    </span>
+    <kbd className="quick-search__hint">
+      {isDarwin ? "⌘ Enter" : "Ctrl+Enter"}
+    </kbd>
   </>
 );
 

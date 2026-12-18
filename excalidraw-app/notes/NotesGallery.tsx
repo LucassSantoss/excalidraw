@@ -31,6 +31,7 @@ import {
   starIcon,
 } from "./icons";
 import {
+  FAVORITES_FOLDER_ID,
   foldersApi,
   getFolderAncestry,
   getFolderPaths,
@@ -144,9 +145,6 @@ const describeContents = (folderCount: number, noteCount: number) =>
 const isGalleryDrag = (event: React.DragEvent) =>
   event.dataTransfer.types.includes(NOTE_DRAG_TYPE) ||
   event.dataTransfer.types.includes(FOLDER_DRAG_TYPE);
-
-/** id (in the URL) of the folder listing the starred notes of every folder */
-const FAVORITES_FOLDER_ID = "favoritas";
 
 /** the daily notes folder only holds daily notes; dropping a note on
  * "Favoritas" stars it (so a starred note has nothing to do there) */
