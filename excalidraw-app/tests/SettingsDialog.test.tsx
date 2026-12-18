@@ -12,6 +12,7 @@ import {
   resetSearchShortcutCache,
 } from "../notes/searchShortcut";
 import { SettingsDialog } from "../notes/SettingsDialog";
+import { resetAppThemeCache, useHandleAppTheme } from "../useHandleAppTheme";
 
 /**
  * The settings dialog of the gallery: exporting and importing the notes
@@ -37,6 +38,7 @@ beforeEach(() => {
   localStorage.clear();
   resetSearchShortcutCache();
   resetNavigationShortcutCache();
+  resetAppThemeCache();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -401,5 +403,75 @@ describe("SettingsDialog: going back and forward", () => {
       "Este atalho só pode ser do teclado.",
     );
     expect(getSearchShortcut()).toMatchObject({ code: "KeyO" });
+  });
+});
+
+describe("SettingsDialog: the theme", () => {
+  // what the gallery, the search and the editor read
+  const ThemeProbe = () => {
+    const { editorTheme } = useHandleAppTheme();
+    return <output data-testid="theme">{editorTheme}</output>;
+  };
+
+  it("starts light, and switches every screen at once", () => {
+    render(
+      <>
+        <ThemeProbe />
+        <SettingsDialog onClose={vi.fn()} onImported={vi.fn()} />
+      </>,
+    );
+    expect(screen.getByRole("radio", { name: /Claro/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByTestId("theme")).toHaveTextContent("light");
+
+    fireEvent.click(screen.getByRole("radio", { name: /Escuro/ }));
+
+    expect(screen.getByRole("radio", { name: /Escuro/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByTestId("theme")).toHaveTextContent("dark");
+    expect(localStorage.getItem("excalidraw-theme")).toBe("dark");
+  });
+
+  it("follows the system when asked", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(prefers-color-scheme: dark)",
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        } as unknown as MediaQueryList),
+    );
+    render(
+      <>
+        <ThemeProbe />
+        <SettingsDialog onClose={vi.fn()} onImported={vi.fn()} />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: /Sistema/ }));
+
+    expect(screen.getByTestId("theme")).toHaveTextContent("dark");
+    expect(localStorage.getItem("excalidraw-theme")).toBe("system");
+    expect(
+      screen.getByText(/Segue o modo claro ou escuro do sistema/),
+    ).toBeInTheDocument();
+  });
+
+  it("follows a change made in another window", () => {
+    render(<ThemeProbe />);
+
+    act(() => {
+      localStorage.setItem("excalidraw-theme", "dark");
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "excalidraw-theme" }),
+      );
+    });
+
+    expect(screen.getByTestId("theme")).toHaveTextContent("dark");
   });
 });

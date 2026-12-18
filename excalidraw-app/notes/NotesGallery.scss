@@ -12,6 +12,19 @@
   --notes-star: #f59f00;
   --notes-star-fill: #fcc419;
   --notes-star-bg: rgba(252, 196, 25, 0.16);
+  --notes-primary-rgb: 105, 101, 219;
+  // folders: a card, the back with its tab, a glass pocket in front
+  --notes-folder-card: #ffffff;
+  --notes-folder-border: #e6e6ec;
+  --notes-folder-back: #dedee6;
+  --notes-pocket-top: rgba(255, 255, 255, 0.88);
+  --notes-pocket-bottom: rgba(246, 246, 250, 0.62);
+  --notes-pocket-line: rgba(255, 255, 255, 0.95);
+  --notes-pocket-edge: rgba(0, 0, 0, 0.07);
+  --notes-paper-shadow: rgba(30, 30, 60, 0.16);
+  --notes-ghost: rgba(255, 255, 255, 0.74);
+  --notes-ghost-border: rgba(0, 0, 0, 0.08);
+  --notes-ghost-highlight: rgba(255, 255, 255, 0.7);
 
   box-sizing: border-box;
   height: 100%;
@@ -31,6 +44,18 @@
     --notes-primary-hover: #bbb8ff;
     --notes-thumbnail-bg: #f1f1f4;
     --notes-drop-bg: rgba(168, 165, 255, 0.15);
+    --notes-primary-rgb: 168, 165, 255;
+    --notes-folder-card: #17171b;
+    --notes-folder-border: #25252b;
+    --notes-folder-back: #2b2b33;
+    --notes-pocket-top: rgba(72, 72, 82, 0.82);
+    --notes-pocket-bottom: rgba(38, 38, 44, 0.94);
+    --notes-pocket-line: rgba(255, 255, 255, 0.14);
+    --notes-pocket-edge: rgba(255, 255, 255, 0.06);
+    --notes-paper-shadow: rgba(0, 0, 0, 0.45);
+    --notes-ghost: rgba(36, 36, 42, 0.72);
+    --notes-ghost-border: rgba(255, 255, 255, 0.12);
+    --notes-ghost-highlight: rgba(255, 255, 255, 0.07);
   }
 
   * {
@@ -222,73 +247,346 @@
 
   &__folders {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: 0.75rem;
-    margin: 0 0 2rem;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: 1rem;
+    margin: 0 0 2.25rem;
     padding: 0;
     list-style: none;
   }
 
+  // `--p`: how close a dragged note is (0..1), `--t`: it's over the folder
   &__folder {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding-right: 0.5rem;
-    border: 1px solid var(--notes-border);
-    border-radius: 0.75rem;
-    background: var(--notes-surface);
-    transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
+    --p: 0;
+    --t: 0;
+    position: relative;
+    border: 1px solid var(--notes-folder-border);
+    border-radius: 1.125rem;
+    background: var(--notes-folder-card);
+    transform: translateY(calc(var(--p) * -2px))
+      scale(calc(1 + var(--p) * 0.02));
+    transition: border-color 0.2s, box-shadow 0.25s, opacity 0.2s,
+      transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 
-    &:hover {
+    &:hover:not(&--drop-disabled) {
+      --p: 0.35;
+    }
+
+    &--drop-target {
       border-color: var(--notes-primary);
+      box-shadow: 0 0 0 1px var(--notes-primary),
+        0 0 0 5px rgba(var(--notes-primary-rgb), 0.14),
+        0 12px 36px rgba(var(--notes-primary-rgb), 0.28);
     }
 
-    .notes-gallery--dragging & {
-      border-style: dashed;
+    &--landing {
+      --p: 1 !important;
+      --t: 1 !important;
     }
 
-    &--drop-disabled,
     .notes-gallery--dragging &--drop-disabled {
-      border-style: solid;
-      opacity: 0.4;
+      --p: 0 !important;
+      opacity: 0.5;
       cursor: not-allowed;
     }
 
-    &--drop-target,
-    .notes-gallery--dragging &--drop-target {
-      border-style: solid;
-      border-color: var(--notes-primary);
-      background: var(--notes-drop-bg);
-      transform: scale(1.03);
+    &--shake {
+      animation: notes-folder-shake 0.36s ease-in-out;
+    }
+
+    &--closing {
+      animation: notes-folder-bump 0.5s cubic-bezier(0.3, 0.7, 0.3, 1.4);
+    }
+
+    &:hover .notes-gallery__folder-actions,
+    &:focus-within .notes-gallery__folder-actions {
+      opacity: 1;
     }
   }
 
   &__folder-open {
     display: flex;
-    flex: 1;
-    align-items: center;
-    gap: 0.75rem;
-    min-width: 0;
-    padding: 0.75rem;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    padding: 0.75rem 0.75rem 0.875rem;
     border: none;
+    border-radius: inherit;
     background: transparent;
-    text-align: left;
+    text-align: center;
   }
 
-  &__folder-icon {
+  &__folder-art {
+    position: relative;
+    display: block;
+    height: 8.25rem;
+    margin-bottom: 0.625rem;
+  }
+
+  &__folder-back {
+    position: absolute;
+    inset: 0.875rem 0.875rem 0.5rem;
+    border-radius: 0.875rem;
+    background: var(--notes-folder-back);
+
+    // the tab
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: -0.55rem;
+      width: 42%;
+      height: 1.1rem;
+      border-radius: 0.7rem 0.9rem 0 0;
+      background: var(--notes-folder-back);
+    }
+  }
+
+  &__folder-papers {
+    position: absolute;
+    inset: 0;
+  }
+
+  // a note peeking out: fans out as the folder opens
+  &__folder-paper {
+    --x: 0%;
+    --y: 0px;
+    --r: -1.5deg;
+    position: absolute;
+    left: 50%;
+    bottom: 2.4rem;
+    z-index: 3;
+    width: 44%;
+    aspect-ratio: 4 / 3;
+    margin-left: -23%;
+    overflow: hidden;
+    border-radius: 0.45rem;
+    background: var(--notes-thumbnail-bg);
+    box-shadow: 0 1px 2px var(--notes-paper-shadow),
+      0 6px 14px var(--notes-paper-shadow);
+    transform-origin: 50% 100%;
+    transform: translateX(
+        calc(var(--x) * (1 + var(--p) * 0.3 + var(--t) * 0.25))
+      )
+      translateY(calc(var(--y) + var(--p) * -7px + var(--t) * -6px))
+      rotate(calc(var(--r) * (1 + var(--p) * 0.45 + var(--t) * 0.4)));
+    transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+
+    &[data-index="1"] {
+      --x: -34%;
+      --y: 4px;
+      --r: -9deg;
+      z-index: 2;
+    }
+
+    &[data-index="2"] {
+      --x: 34%;
+      --y: 6px;
+      --r: 8deg;
+      z-index: 1;
+    }
+
+    // the top of the note (usually its title) is what peeks out
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 0 0;
+    }
+
+    &--arrived {
+      animation: notes-paper-in 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+    }
+  }
+
+  // the glass front, tilting forward as the folder opens
+  &__folder-pocket {
+    position: absolute;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0;
+    z-index: 4;
     display: flex;
+    align-items: flex-end;
+    height: 56%;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid var(--notes-pocket-edge);
+    border-radius: 0.875rem;
+    background: linear-gradient(
+      180deg,
+      var(--notes-pocket-top),
+      var(--notes-pocket-bottom)
+    );
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: inset 0 1px 0 var(--notes-pocket-line),
+      0 -6px 16px rgba(0, 0, 0, 0.12);
+    transform-origin: 50% 100%;
+    transform: perspective(420px)
+      rotateX(calc(var(--p) * -14deg + var(--t) * -24deg));
+    transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
+    .notes-gallery__folder--drop-target & {
+      box-shadow: inset 0 1px 0 rgba(var(--notes-primary-rgb), 0.55),
+        0 -10px 24px rgba(var(--notes-primary-rgb), 0.18);
+    }
+
+    .notes-gallery__folder--closing & {
+      animation: notes-pocket-close 0.6s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+    }
+  }
+
+  &__folder-badge {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    flex-shrink: 0;
-    border-radius: 0.5rem;
-    background: var(--notes-drop-bg);
-    color: var(--notes-primary);
+    width: 1.7rem;
+    height: 1.7rem;
+    border-radius: 50%;
 
     svg {
-      width: 1.35rem;
-      height: 1.35rem;
+      width: 1rem;
+      height: 1rem;
+    }
+
+    &--favorites {
+      background: var(--notes-star-bg);
+      color: var(--notes-star);
+
+      svg {
+        fill: var(--notes-star-fill);
+      }
+    }
+
+    &--daily {
+      background: rgba(77, 171, 247, 0.2);
+      color: #4dabf7;
+    }
+  }
+
+  &__folder-name {
+    overflow: hidden;
+    font-size: 1rem;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__folder-count {
+    position: relative;
+    height: 1.15rem;
+    overflow: hidden;
+    color: var(--notes-text-muted);
+    font-size: 0.82rem;
+
+    .notes-gallery__folder--drop-target & {
+      color: var(--notes-primary);
+    }
+
+    span {
+      display: block;
+    }
+
+    .notes-gallery__folder--closing & span {
+      animation: notes-count-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+    }
+  }
+
+  &__folder-actions {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    z-index: 5;
+    opacity: 0;
+    transition: opacity 0.15s;
+
+    .notes-gallery--dragging & {
+      display: none;
+    }
+
+    button {
+      background: var(--notes-folder-card);
+    }
+  }
+
+  // the note being dragged, following the pointer
+  &__ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 15rem;
+    max-width: 24rem;
+    padding: 0.45rem 1rem 0.45rem 0.45rem;
+    border: 1px solid var(--notes-ghost-border);
+    border-radius: 0.8rem;
+    background: var(--notes-ghost);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3),
+      inset 0 1px 0 var(--notes-ghost-highlight);
+    pointer-events: none;
+    transform-origin: 26px 24px;
+    will-change: transform;
+  }
+
+  &__ghost-thumbnail {
+    flex-shrink: 0;
+    width: 2.6rem;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border: 1px solid var(--notes-border);
+    border-radius: 0.35rem;
+    background: var(--notes-thumbnail-bg);
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+
+  &__ghost-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__ghost-title {
+    overflow: hidden;
+    font-size: 0.95rem;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__ghost-folder {
+    color: var(--notes-text-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  &__ghost-hint {
+    margin-left: auto;
+    padding-left: 0.75rem;
+    color: var(--notes-primary);
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.15s;
+
+    .notes-gallery__ghost--on-target &,
+    .notes-gallery__ghost--refused & {
+      opacity: 1;
+    }
+
+    .notes-gallery__ghost--refused & {
+      color: var(--notes-text-muted);
     }
   }
 
@@ -450,7 +748,13 @@
     }
 
     &--dragging {
-      opacity: 0.4;
+      opacity: 0.32;
+      transform: scale(0.97);
+      box-shadow: none;
+    }
+
+    &--leaving {
+      animation: notes-card-leave 0.28s ease-in both;
     }
 
     &--selected {
@@ -559,16 +863,6 @@
       svg {
         fill: var(--notes-star-fill);
       }
-    }
-  }
-
-  // "Favoritas": the star in yellow, filled
-  &__folder-icon--favorites {
-    background: var(--notes-star-bg);
-    color: var(--notes-star);
-
-    svg {
-      fill: var(--notes-star-fill);
     }
   }
 
@@ -745,5 +1039,83 @@
   from {
     opacity: 0;
     transform: translateY(0.5rem);
+  }
+}
+
+@keyframes notes-folder-shake {
+  20% {
+    translate: -4px 0;
+  }
+  45% {
+    translate: 4px 0;
+  }
+  70% {
+    translate: -2px 0;
+  }
+  90% {
+    translate: 1px 0;
+  }
+}
+
+@keyframes notes-folder-bump {
+  35% {
+    scale: 1.045;
+  }
+}
+
+@keyframes notes-pocket-close {
+  0% {
+    transform: perspective(420px) rotateX(-38deg);
+  }
+  45% {
+    transform: perspective(420px) rotateX(7deg);
+  }
+  72% {
+    transform: perspective(420px) rotateX(-3deg);
+  }
+  100% {
+    transform: perspective(420px) rotateX(0deg);
+  }
+}
+
+@keyframes notes-paper-in {
+  from {
+    opacity: 0;
+    translate: 0 -46px;
+    scale: 0.55;
+  }
+  55% {
+    opacity: 1;
+  }
+}
+
+@keyframes notes-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes notes-card-leave {
+  to {
+    opacity: 0;
+    scale: 0.86;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-gallery__folder,
+  .notes-gallery__folder-paper,
+  .notes-gallery__folder-pocket,
+  .notes-gallery__folder-count span,
+  .notes-gallery__card {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .notes-gallery__folder-paper,
+  .notes-gallery__folder-pocket {
+    --p: 0 !important;
+    --t: 0 !important;
   }
 }

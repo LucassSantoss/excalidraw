@@ -98,6 +98,56 @@
     }
   }
 
+  // the theme picker: one pill with the three choices, like macOS's
+  &__segmented {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.25rem;
+    margin: 0.75rem 0 0.5rem;
+    padding: 0.25rem;
+    border: 1px solid var(--notes-border);
+    border-radius: 0.75rem;
+    background: var(--notes-bg);
+  }
+
+  &__segment {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+    color: var(--notes-text-muted);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease,
+      box-shadow 0.2s ease;
+
+    svg {
+      width: 1.1rem;
+      height: 1.1rem;
+    }
+
+    &:hover {
+      color: var(--notes-text);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--notes-primary);
+      outline-offset: 1px;
+    }
+
+    &--active {
+      background: var(--notes-surface);
+      color: var(--notes-primary);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--notes-border);
+    }
+  }
+
   &__row-label {
     font-weight: 600;
   }
