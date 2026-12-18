@@ -1,4 +1,4 @@
-// glass in the style of Spotlight, soft colors drifting behind it
+// frosted glass in the style of Spotlight, neutral colors
 .quick-search {
   --qs-glass: rgba(250, 250, 252, 0.62);
   --qs-glass-border: rgba(0, 0, 0, 0.08);
@@ -7,16 +7,10 @@
   --qs-text: #1b1b1f;
   --qs-text-muted: #6b6b76;
   --qs-active: rgba(105, 101, 219, 0.12);
-  --qs-selection: linear-gradient(
-    90deg,
-    rgba(105, 101, 219, 0.2),
-    rgba(230, 73, 128, 0.1)
-  );
+  --qs-selection: rgba(0, 0, 0, 0.06);
   --qs-accent: #5b57d1;
   --qs-thumbnail-bg: #ffffff;
   --qs-scrim: rgba(20, 20, 40, 0.12);
-  // low: the colors stay discreet behind the glass
-  --qs-aurora-opacity: 0.28;
 
   position: fixed;
   inset: 0;
@@ -39,15 +33,10 @@
     --qs-text: #e3e3e8;
     --qs-text-muted: #9a9aa5;
     --qs-active: rgba(168, 165, 255, 0.18);
-    --qs-selection: linear-gradient(
-      90deg,
-      rgba(168, 165, 255, 0.26),
-      rgba(230, 73, 128, 0.14)
-    );
+    --qs-selection: rgba(255, 255, 255, 0.09);
     --qs-accent: #a8a5ff;
     --qs-thumbnail-bg: #f1f1f4;
     --qs-scrim: rgba(0, 0, 0, 0.28);
-    --qs-aurora-opacity: 0.38;
   }
 
   * {
@@ -75,43 +64,6 @@
     color: var(--qs-text);
     transform-origin: 50% 1.9rem;
     animation: quick-search-in 0.52s cubic-bezier(0.2, 1.25, 0.35, 1);
-  }
-
-  &__aurora {
-    position: absolute;
-    inset: -30%;
-    z-index: 0;
-    opacity: var(--qs-aurora-opacity);
-    pointer-events: none;
-
-    i {
-      position: absolute;
-      width: 55%;
-      height: 55%;
-      border-radius: 50%;
-      filter: blur(46px);
-
-      &:nth-child(1) {
-        left: 8%;
-        top: 18%;
-        background: #6965db;
-        animation: quick-search-drift-1 16s ease-in-out infinite alternate;
-      }
-
-      &:nth-child(2) {
-        right: 6%;
-        top: 12%;
-        background: #e64980;
-        animation: quick-search-drift-2 19s ease-in-out infinite alternate;
-      }
-
-      &:nth-child(3) {
-        left: 30%;
-        bottom: 8%;
-        background: #15aabf;
-        animation: quick-search-drift-3 22s ease-in-out infinite alternate;
-      }
-    }
   }
 
   &__glass {
@@ -372,29 +324,10 @@
   }
 }
 
-@keyframes quick-search-drift-1 {
-  to {
-    transform: translate(18%, 14%) scale(1.15);
-  }
-}
-
-@keyframes quick-search-drift-2 {
-  to {
-    transform: translate(-22%, 18%) scale(0.9);
-  }
-}
-
-@keyframes quick-search-drift-3 {
-  to {
-    transform: translate(12%, -20%) scale(1.2);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .quick-search,
   .quick-search__panel,
-  .quick-search__footer,
-  .quick-search__aurora i {
+  .quick-search__footer {
     animation: none !important;
   }
 

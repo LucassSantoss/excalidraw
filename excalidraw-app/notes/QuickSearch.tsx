@@ -266,12 +266,6 @@ export const QuickSearch = ({
         aria-modal="true"
         aria-label="Buscar notas"
       >
-        {/* soft colors drifting behind the glass */}
-        <div className="quick-search__aurora" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
         <div className="quick-search__glass">
           <label className="quick-search__input">
             {searchIcon}
