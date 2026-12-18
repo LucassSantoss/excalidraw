@@ -1,14 +1,18 @@
 import { ForbiddenError, InvalidInputError } from "./errors.mts";
 
 /**
- * A single level of folders. App-managed folders have a `kind` (the daily
- * notes one) and can't be renamed or deleted.
+ * Folders, which can hold other folders (`parentId`, `null`: at the root).
+ * App-managed folders have a `kind` (the daily notes one): they stay at the
+ * root, hold no folders and can't be renamed, moved or deleted.
  */
 export type Folder = {
   id: string;
   name: string;
   kind: string | null;
+  /** the folder holding this one (`null`: at the root) */
+  parentId: string | null;
   createdAt: number;
+  /** notes directly inside (not in its subfolders) */
   noteCount: number;
 };
 
@@ -26,6 +30,30 @@ export const parseFolderName = (name: unknown) => {
 export const assertEditableFolder = (folder: Folder) => {
   if (folder.kind) {
     throw new ForbiddenError("this folder can't be renamed or deleted");
+  }
+};
+
+/** throws unless `folder` can hold other folders */
+export const assertFolderAcceptsFolders = (folder: Folder) => {
+  if (folder.kind) {
+    throw new ForbiddenError("this folder can't hold other folders");
+  }
+};
+
+/**
+ * Throws unless `folder` can move into `parentId` (`null`: the root): not
+ * into itself or a folder inside it, which would make a loop.
+ * `getParentId` walks up the tree.
+ */
+export const assertFolderCanMoveInto = (
+  folder: Folder,
+  parentId: string | null,
+  getParentId: (id: string) => string | null,
+) => {
+  for (let id = parentId; id; id = getParentId(id)) {
+    if (id === folder.id) {
+      throw new InvalidInputError("a folder can't go inside itself");
+    }
   }
 };
 

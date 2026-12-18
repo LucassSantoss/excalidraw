@@ -11,7 +11,7 @@ import {
 
 import { getDailyNoteTitle, isTodayQuery, toISODate } from "./dailyNotes";
 import { calendarIcon, folderIcon, starIcon } from "./icons";
-import { foldersApi, notesApi } from "./notesApi";
+import { foldersApi, getFolderPaths, notesApi } from "./notesApi";
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 
 import "./QuickSearch.scss";
@@ -97,11 +97,7 @@ export const QuickSearch = ({
   useEffect(() => {
     foldersApi
       .list()
-      .then((folders) =>
-        setFolderNames(
-          new Map(folders.map((folder) => [folder.id, folder.name])),
-        ),
-      )
+      .then((folders) => setFolderNames(getFolderPaths(folders)))
       .catch(() => {});
   }, []);
 

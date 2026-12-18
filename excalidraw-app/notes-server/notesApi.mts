@@ -33,7 +33,7 @@ export const createNotesApi = (dbFile: string) => {
   const notes = createNotesRepository(db);
   const folders = createFoldersRepository(db);
 
-  const foldersService = createFoldersService({ folders });
+  const foldersService = createFoldersService({ folders, transaction });
   return createApiHandler({
     notes: createNotesService({
       notes,

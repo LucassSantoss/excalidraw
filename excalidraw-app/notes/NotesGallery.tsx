@@ -8,6 +8,7 @@ import {
 } from "@excalidraw/excalidraw/components/icons";
 import clsx from "clsx";
 import {
+  Fragment,
   forwardRef,
   useCallback,
   useEffect,
@@ -29,7 +30,13 @@ import {
   settingsIcon,
   starIcon,
 } from "./icons";
-import { foldersApi, notesApi } from "./notesApi";
+import {
+  foldersApi,
+  getFolderAncestry,
+  getFolderPaths,
+  isFolderInside,
+  notesApi,
+} from "./notesApi";
 import { usePromptDialog } from "./PromptDialog";
 import { getDailyNoteTitle, toISODate } from "./dailyNotes";
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
@@ -44,6 +51,11 @@ const UNTITLED = "Sem título";
 
 /** drag & drop payload type for moving notes between folders */
 const NOTE_DRAG_TYPE = "application/x-excalidraw-note";
+/** drag & drop payload type for moving folders into other folders */
+const FOLDER_DRAG_TYPE = "application/x-excalidraw-folder";
+
+/** what's being dragged: a note or a folder */
+type DragItem = { type: "note"; id: string } | { type: "folder"; id: string };
 /** drop target key of the root ("Minhas notas") */
 const ROOT_DROP_TARGET = "root";
 /** minimum time between two refreshes triggered by returning to the gallery */
@@ -117,8 +129,21 @@ const hideDragImage = (dataTransfer: DataTransfer) => {
 const pluralizeNotes = (count: number) =>
   `${count} ${count === 1 ? "nota" : "notas"}`;
 
-const isNoteDrag = (event: React.DragEvent) =>
-  event.dataTransfer.types.includes(NOTE_DRAG_TYPE);
+const pluralizeFolders = (count: number) =>
+  `${count} ${count === 1 ? "pasta" : "pastas"}`;
+
+/** e.g. "2 pastas · 3 notas", "1 nota", "Vazia" */
+const describeContents = (folderCount: number, noteCount: number) =>
+  [
+    folderCount && pluralizeFolders(folderCount),
+    noteCount && pluralizeNotes(noteCount),
+  ]
+    .filter(Boolean)
+    .join(" · ") || "Vazia";
+
+const isGalleryDrag = (event: React.DragEvent) =>
+  event.dataTransfer.types.includes(NOTE_DRAG_TYPE) ||
+  event.dataTransfer.types.includes(FOLDER_DRAG_TYPE);
 
 /** id (in the URL) of the folder listing the starred notes of every folder */
 const FAVORITES_FOLDER_ID = "favoritas";
@@ -129,6 +154,22 @@ const canMoveNoteTo = (note: NoteSummary, folder: Folder | null) =>
   folder?.kind === "daily"
     ? note.isDaily
     : folder?.kind !== "favorites" || !note.isFavorite;
+
+/**
+ * Folders hold folders, except the app-managed ones ("Notas Diárias",
+ * "Favoritas"); and not itself or a folder inside it, which would make a loop.
+ * `null`: the root
+ */
+const canMoveFolderTo = (
+  folders: readonly Folder[],
+  folder: Folder,
+  target: Folder | null,
+) =>
+  !target
+    ? !!folder.parentId
+    : !target.kind &&
+      target.id !== folder.parentId &&
+      !isFolderInside(folders, target.id, folder.id);
 
 const getFolderIcon = (folder: Folder) =>
   folder.kind === "daily"
@@ -326,45 +367,64 @@ const NoteCard = ({
  * while dragging), over it it opens fully (`--t`), and a drop closes it with
  * a bounce.
  */
+/** what peeks out of a folder: its last notes, and its folders */
+type FolderPaper =
+  | { type: "note"; note: NoteSummary }
+  | { type: "folder"; folder: Folder };
+
+const getPaperId = (paper: FolderPaper) =>
+  paper.type === "note" ? paper.note.id : paper.folder.id;
+
 const FolderCard = forwardRef<
   HTMLLIElement,
   {
     folder: Folder;
-    papers: NoteSummary[];
-    count: number;
-    /** the note arriving after a drop, falling into place */
-    arrivedNoteId: string | null;
-    /** the note flying into the pocket, shown once it arrives */
-    landingNoteId: string | null;
+    papers: FolderPaper[];
+    /** e.g. "2 pastas · 3 notas" */
+    contents: string;
+    /** the note or folder arriving after a drop, falling into place */
+    arrivedId: string | null;
+    /** the note or folder flying into the pocket, shown once it arrives */
+    landingId: string | null;
     isDropTarget: boolean;
     isDropDisabled: boolean;
-    /** a note was dropped: held open while it goes in */
+    /** something was dropped: held open while it goes in */
     isLanding: boolean;
     /** closing after a drop */
     isClosing: boolean;
+    /** this folder is being dragged */
+    isDragging: boolean;
+    /** dropped into another folder: fading out before it leaves */
+    isLeaving: boolean;
     title?: string;
     dropProps: React.HTMLAttributes<HTMLLIElement>;
     onOpen: () => void;
     onRename: () => void;
     onDelete: () => void;
+    onDragStart: (event: React.DragEvent) => void;
+    onDragEnd: (event: React.DragEvent) => void;
   }
 >(
   (
     {
       folder,
       papers,
-      count,
-      arrivedNoteId,
-      landingNoteId,
+      contents,
+      arrivedId,
+      landingId,
       isDropTarget,
       isDropDisabled,
       isLanding,
       isClosing,
+      isDragging,
+      isLeaving,
       title,
       dropProps,
       onOpen,
       onRename,
       onDelete,
+      onDragStart,
+      onDragEnd,
     },
     ref,
   ) => (
@@ -376,8 +436,23 @@ const FolderCard = forwardRef<
         "notes-gallery__folder--landing": isLanding,
         "notes-gallery__folder--closing": isClosing,
         "notes-gallery__folder--drop-disabled": isDropDisabled,
+        "notes-gallery__folder--dragging": isDragging,
+        "notes-gallery__folder--leaving": isLeaving,
       })}
       title={title}
+      // app-managed folders stay where they are
+      draggable={!folder.kind}
+      onDragStart={
+        folder.kind
+          ? undefined
+          : (event) => {
+              event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
+              event.dataTransfer.effectAllowed = "move";
+              hideDragImage(event.dataTransfer);
+              onDragStart(event);
+            }
+      }
+      onDragEnd={folder.kind ? undefined : onDragEnd}
       {...dropProps}
     >
       <button
@@ -389,24 +464,34 @@ const FolderCard = forwardRef<
         <span className="notes-gallery__folder-art" aria-hidden>
           <span className="notes-gallery__folder-back" />
           <span className="notes-gallery__folder-papers">
-            {papers.map((note, index) => (
+            {papers.map((paper, index) => (
               <span
-                key={note.id}
+                key={getPaperId(paper)}
                 data-index={index}
                 className={clsx("notes-gallery__folder-paper", {
+                  "notes-gallery__folder-paper--folder":
+                    paper.type === "folder",
                   "notes-gallery__folder-paper--arrived":
-                    note.id === arrivedNoteId,
+                    getPaperId(paper) === arrivedId,
                   "notes-gallery__folder-paper--landing":
-                    note.id === landingNoteId,
+                    getPaperId(paper) === landingId,
                 })}
               >
-                {note.hasThumbnail && (
-                  <img
-                    src={notesApi.thumbnailURL(note)}
-                    alt=""
-                    loading="lazy"
-                    draggable={false}
-                  />
+                {paper.type === "folder" ? (
+                  // a folder inside: a little folder with its name
+                  <span className="notes-gallery__folder-paper-folder">
+                    {folderIcon}
+                    <span>{paper.folder.name}</span>
+                  </span>
+                ) : (
+                  paper.note.hasThumbnail && (
+                    <img
+                      src={notesApi.thumbnailURL(paper.note)}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                    />
+                  )
                 )}
               </span>
             ))}
@@ -428,8 +513,8 @@ const FolderCard = forwardRef<
           {folder.name}
         </span>
         <span className="notes-gallery__folder-count">
-          {/* a new number rolls in after a drop */}
-          <span key={count}>{count ? pluralizeNotes(count) : "Vazia"}</span>
+          {/* a new count rolls in after a drop */}
+          <span key={contents}>{contents}</span>
         </span>
       </button>
       {!folder.kind && (
@@ -451,15 +536,18 @@ const FolderCard = forwardRef<
   ),
 );
 
-/** the note being dragged, as a glass pill following the pointer */
+/** the note or folder being dragged, as a glass pill following the pointer */
 const DragGhost = forwardRef<
   HTMLDivElement,
   {
-    note: NoteSummary;
-    folderName: string;
+    /** the note's thumbnail; a folder icon for a folder */
+    note: NoteSummary | null;
+    title: string;
+    /** where it is, e.g. "Trabalho · 18/12" */
+    subtitle: string;
     hint: { text: string; refused?: boolean } | null;
   }
->(({ note, folderName, hint }, ref) => (
+>(({ note, title, subtitle, hint }, ref) => (
   <div
     ref={ref}
     className={clsx("notes-gallery__ghost", {
@@ -468,18 +556,20 @@ const DragGhost = forwardRef<
     })}
     aria-hidden
   >
-    <span className="notes-gallery__ghost-thumbnail">
-      {note.hasThumbnail && (
-        <img src={notesApi.thumbnailURL(note)} alt="" draggable={false} />
-      )}
+    <span
+      className={clsx("notes-gallery__ghost-thumbnail", {
+        "notes-gallery__ghost-thumbnail--folder": !note,
+      })}
+    >
+      {note
+        ? note.hasThumbnail && (
+            <img src={notesApi.thumbnailURL(note)} alt="" draggable={false} />
+          )
+        : folderIcon}
     </span>
     <span className="notes-gallery__ghost-meta">
-      <span className="notes-gallery__ghost-title">
-        {note.title || UNTITLED}
-      </span>
-      <span className="notes-gallery__ghost-folder">
-        {folderName} · {dayFormatter.format(note.updatedAt)}
-      </span>
+      <span className="notes-gallery__ghost-title">{title}</span>
+      <span className="notes-gallery__ghost-folder">{subtitle}</span>
     </span>
     <span className="notes-gallery__ghost-hint">{hint?.text}</span>
   </div>
@@ -504,7 +594,10 @@ export const NotesGallery = ({
   const [folders, setFolders] = useState<Folder[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [draggedNoteId, setDraggedNoteId] = useState<string | null>(null);
+  // the note or folder being dragged
+  const [dragged, setDragged] = useState<DragItem | null>(null);
+  const draggedNoteId = dragged?.type === "note" ? dragged.id : null;
+  const draggedFolderId = dragged?.type === "folder" ? dragged.id : null;
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -516,9 +609,10 @@ export const NotesGallery = ({
   // the header gets a hairline once the notes scroll under it
   const [isScrolled, setIsScrolled] = useState(false);
 
-  // dragging a note: the pill following the pointer, the folder under it
+  // dragging a note or folder: the pill following the pointer, the folder
+  // under it
   const ghostRef = useRef<HTMLDivElement>(null);
-  const [ghostNoteId, setGhostNoteId] = useState<string | null>(null);
+  const [ghost, setGhost] = useState<DragItem | null>(null);
   const pointerRef = useRef({ x: 0, y: 0 });
   const folderElementsRef = useRef(new Map<string, HTMLLIElement>());
   const [hoveredFolder, setHoveredFolder] = useState<{
@@ -529,15 +623,15 @@ export const NotesGallery = ({
   // dropping into a folder: the pill goes into the pocket, the folder closes
   const [landing, setLanding] = useState<{
     folderId: string;
-    noteId: string;
+    item: DragItem;
   } | null>(null);
   const [closingFolderId, setClosingFolderId] = useState<string | null>(null);
   const [arrived, setArrived] = useState<{
     folderId: string;
-    noteId: string;
+    itemId: string;
   } | null>(null);
-  // the notes dropped into each folder since the gallery opened stay in
-  // front of its stack (moving a note doesn't change its date)
+  // the notes and folders dropped into each folder since the gallery opened
+  // stay in front of its stack (moving a note doesn't change its date)
   const [droppedInto, setDroppedInto] = useState<ReadonlyMap<string, string[]>>(
     () => new Map(),
   );
@@ -613,22 +707,11 @@ export const NotesGallery = ({
       id: FAVORITES_FOLDER_ID,
       name: "Favoritas",
       kind: "favorites",
+      parentId: null,
       createdAt: 0,
       noteCount: notes?.filter((note) => note.isFavorite).length ?? 0,
     }),
     [notes],
-  );
-
-  // the folders shown: "Favoritas" and "Notas Diárias" only while they hold
-  // notes (they come back with the first favorite or daily note)
-  const galleryFolders = useMemo(
-    () => [
-      ...(favoritesFolder.noteCount ? [favoritesFolder] : []),
-      ...folders.filter(
-        (folder) => folder.kind !== "daily" || folder.noteCount,
-      ),
-    ],
-    [favoritesFolder, folders],
   );
 
   // a folder that no longer exists (e.g. deleted) falls back to the root. An
@@ -639,6 +722,40 @@ export const NotesGallery = ({
       : folders.find((folder) => folder.id === folderId);
   const currentFolderId = currentFolder?.id ?? null;
   const isFavoritesView = currentFolder?.kind === "favorites";
+
+  // the folders shown: at the root, those at the root, "Favoritas" and
+  // "Notas Diárias" only while they hold notes (they come back with the
+  // first favorite or daily note); in a folder, the folders inside it
+  // (app-managed folders hold none)
+  const galleryFolders = useMemo(
+    () =>
+      !currentFolderId
+        ? [
+            ...(favoritesFolder.noteCount ? [favoritesFolder] : []),
+            ...folders.filter(
+              (folder) =>
+                !folder.parentId &&
+                (folder.kind !== "daily" || folder.noteCount),
+            ),
+          ]
+        : folders.filter((folder) => folder.parentId === currentFolderId),
+    [favoritesFolder, folders, currentFolderId],
+  );
+
+  /** any folder, "Favoritas" included */
+  const findFolder = (id: string | null) =>
+    id === FAVORITES_FOLDER_ID
+      ? favoritesFolder
+      : folders.find((folder) => folder.id === id) ?? null;
+
+  // the folders above the current one, from the root down
+  const ancestors = useMemo(
+    () => getFolderAncestry(folders, currentFolderId).slice(0, -1),
+    [folders, currentFolderId],
+  );
+
+  // where each folder is, e.g. "Trabalho › Clientes"
+  const folderPaths = useMemo(() => getFolderPaths(folders), [folders]);
 
   // the selection belongs to the folder being browsed
   useEffect(() => {
@@ -739,14 +856,39 @@ export const NotesGallery = ({
     run(() => notesApi.setFavorite(note.id, isFavorite));
   };
 
+  /** moves a folder into another one (`null`: to the root) */
+  const moveFolder = (id: string, targetFolderId: string | null) => {
+    const folder = folders.find((folder) => folder.id === id);
+    if (
+      !folder ||
+      !canMoveFolderTo(folders, folder, findFolder(targetFolderId))
+    ) {
+      return;
+    }
+    // optimistic, so the card leaves the current view right away
+    setFolders((folders) =>
+      folders.map((folder) =>
+        folder.id === id ? { ...folder, parentId: targetFolderId } : folder,
+      ),
+    );
+    run(() => foldersApi.move(id, targetFolderId));
+  };
+
+  const moveItem = (item: DragItem, targetFolderId: string | null) =>
+    item.type === "note"
+      ? moveNote(item.id, targetFolderId)
+      : moveFolder(item.id, targetFolderId);
+
+  /** a new folder goes into the folder being browsed */
   const createFolder = async () => {
+    const parent = currentFolder && !currentFolder.kind ? currentFolder : null;
     const name = await prompt({
-      title: "Nova pasta",
+      title: parent ? `Nova pasta em "${parent.name}"` : "Nova pasta",
       confirmLabel: "Criar pasta",
       placeholder: "Nome da pasta",
     });
     if (name) {
-      run(() => foldersApi.create(name));
+      run(() => foldersApi.create(name, parent?.id ?? null));
     }
   };
 
@@ -762,28 +904,52 @@ export const NotesGallery = ({
     }
   };
 
+  /** what was inside (notes and folders) moves up one level */
   const deleteFolder = async (folder: Folder) => {
+    const noteCount = notes
+      ? notes.filter((note) => note.folderId === folder.id).length
+      : folder.noteCount;
+    const folderCount = folders.filter(
+      (child) => child.parentId === folder.id,
+    ).length;
+    const parentName = folder.parentId
+      ? folderPaths.get(folder.parentId) ?? "Minhas notas"
+      : "Minhas notas";
+    const contents = [
+      folderCount && pluralizeFolders(folderCount),
+      noteCount && pluralizeNotes(noteCount),
+    ]
+      .filter(Boolean)
+      .join(" e ");
     const confirmed = await confirm({
       title: `Excluir a pasta "${folder.name}"?`,
-      message: folder.noteCount
-        ? `${pluralizeNotes(folder.noteCount)} dentro dela ${
-            folder.noteCount === 1 ? "volta" : "voltam"
-          } para "Minhas notas". Nenhuma nota é apagada.`
+      message: contents
+        ? `O que está dentro dela (${contents}) vai para "${parentName}". Nenhuma nota é apagada.`
         : "A pasta está vazia.",
       confirmLabel: "Excluir pasta",
       danger: true,
     });
     if (confirmed) {
-      if (folder.id === currentFolderId) {
-        onOpenFolder(null);
+      // browsing it (or a folder inside it): back to where it was
+      if (isFolderInside(folders, currentFolderId, folder.id)) {
+        onOpenFolder(folder.parentId);
       }
       run(() => foldersApi.remove(folder.id));
     }
   };
 
-  /** props making an element a drop target for moving notes into a folder */
-  const draggedNote = notes?.find((note) => note.id === draggedNoteId);
-  const ghostNote = notes?.find((note) => note.id === ghostNoteId);
+  /** whether the note or folder being dragged can go into `folder` */
+  const canDropInto = (item: DragItem | null, folder: Folder | null) => {
+    if (item?.type === "note") {
+      const note = notes?.find((note) => note.id === item.id);
+      return !note || canMoveNoteTo(note, folder);
+    }
+    if (item?.type === "folder") {
+      const moved = folders.find((folder) => folder.id === item.id);
+      return !moved || canMoveFolderTo(folders, moved, folder);
+    }
+    return true;
+  };
 
   const later = (callback: () => void, ms: number) => {
     timeoutsRef.current.push(window.setTimeout(callback, ms));
@@ -808,20 +974,37 @@ export const NotesGallery = ({
       element.style.removeProperty("--t");
     });
 
+  /** the note and folder cards on screen, by `note:id` / `folder:id` */
+  const getGridCards = () =>
+    [
+      ...(gridRef.current?.querySelectorAll<HTMLElement>("[data-note-id]") ??
+        []),
+      ...folderElementsRef.current.values(),
+    ].map(
+      (card) =>
+        [
+          card.dataset.noteId
+            ? `note:${card.dataset.noteId}`
+            : `folder:${card.dataset.folderId}`,
+          card,
+        ] as const,
+    );
+
   /** snapshots the grid, so `useLayoutEffect` slides the cards that move */
   const rememberGridPositions = () => {
-    if (!gridRef.current || prefersReducedMotion()) {
+    if (prefersReducedMotion()) {
       return;
     }
     gridRectsRef.current = new Map(
-      [...gridRef.current.querySelectorAll<HTMLElement>("[data-note-id]")].map(
-        (card) => [card.dataset.noteId!, card.getBoundingClientRect()],
-      ),
+      getGridCards().map(([key, card]) => [key, card.getBoundingClientRect()]),
     );
   };
 
-  /** the note goes into the folder: pill into the pocket, then it closes */
-  const dropIntoFolder = (noteId: string, folderId: string) => {
+  /**
+   * the note or folder goes into the folder: pill into the pocket, then it
+   * closes
+   */
+  const dropIntoFolder = (item: DragItem, folderId: string) => {
     const folderElement = folderElementsRef.current.get(folderId);
     const pocket = folderElement?.querySelector(
       ".notes-gallery__folder-pocket",
@@ -831,23 +1014,23 @@ export const NotesGallery = ({
     // the gap at the same time (its paper shows once the pill lands)
     const settle = () => {
       rememberGridPositions();
-      moveNote(noteId, folderId);
+      moveItem(item, folderId);
       setDroppedInto((droppedInto) => {
         const next = new Map(droppedInto);
         next.set(folderId, [
-          noteId,
-          ...(next.get(folderId) ?? []).filter((id) => id !== noteId),
+          item.id,
+          ...(next.get(folderId) ?? []).filter((id) => id !== item.id),
         ]);
         return next;
       });
     };
     if (!pocket || !ghost || prefersReducedMotion()) {
-      setGhostNoteId(null);
+      setGhost(null);
       settle();
       resetFolderProximity();
       return;
     }
-    setLanding({ folderId, noteId });
+    setLanding({ folderId, item });
     const rect = pocket.getBoundingClientRect();
     const x = rect.left + rect.width / 2 - 26;
     const y = rect.top - 20;
@@ -866,9 +1049,9 @@ export const NotesGallery = ({
     );
     later(settle, 200);
     flight.onfinish = () => {
-      setGhostNoteId(null);
+      setGhost(null);
       setLanding(null);
-      setArrived({ folderId, noteId });
+      setArrived({ folderId, itemId: item.id });
       setClosingFolderId(folderId);
       resetFolderProximity();
       later(() => {
@@ -879,13 +1062,16 @@ export const NotesGallery = ({
   };
 
   /** a drop outside any folder: the pill goes back to its card */
-  const flyGhostBack = (noteId: string) => {
+  const flyGhostBack = (item: DragItem) => {
     const ghost = ghostRef.current;
-    const card = gridRef.current?.querySelector(
-      `[data-note-id="${CSS.escape(noteId)}"]`,
-    );
+    const card =
+      item.type === "note"
+        ? gridRef.current?.querySelector(
+            `[data-note-id="${CSS.escape(item.id)}"]`,
+          )
+        : folderElementsRef.current.get(item.id);
     if (!ghost || !card || prefersReducedMotion()) {
-      setGhostNoteId(null);
+      setGhost(null);
       return;
     }
     const rect = card.getBoundingClientRect();
@@ -901,7 +1087,7 @@ export const NotesGallery = ({
       ],
       { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)", fill: "forwards" },
     );
-    flight.onfinish = () => setGhostNoteId(null);
+    flight.onfinish = () => setGhost(null);
   };
 
   // while dragging a note: the pill glides after the pointer and the
@@ -909,7 +1095,7 @@ export const NotesGallery = ({
   // all: reads first (the folders' places, kept from the start of the drag),
   // then writes, and only what changed
   useEffect(() => {
-    if (!draggedNote) {
+    if (!dragged) {
       return;
     }
     let frame = 0;
@@ -970,10 +1156,11 @@ export const NotesGallery = ({
       let hovered: { id: string; canDrop: boolean } | null = null;
       folderRects.forEach((rect, id) => {
         const folder = galleryFolders.find((folder) => folder.id === id);
-        if (!folder) {
+        // a folder being dragged doesn't open for itself
+        if (!folder || folder.id === dragged.id) {
           return;
         }
-        const canDrop = canMoveNoteTo(draggedNote, folder);
+        const canDrop = canDropInto(dragged, folder);
         const distance = distanceToRect(rect, pointer.x, pointer.y);
         const isInside = distance === 0;
         const state = openness.get(id) ?? { p: 0, t: 0, P: 0, T: 0 };
@@ -1045,14 +1232,15 @@ export const NotesGallery = ({
       window.removeEventListener("resize", onLayoutChange);
       cancelAnimationFrame(frame);
     };
-    // the folders and note at the start of the drag
+    // the folders and the note or folder at the start of the drag
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draggedNote?.id]);
+  }, [dragged?.type, dragged?.id]);
 
   // the pill appears where the drag started
+  const ghostKey = ghost && `${ghost.type}:${ghost.id}`;
   useLayoutEffect(() => {
     const ghost = ghostRef.current;
-    if (!ghostNoteId || !ghost) {
+    if (!ghostKey || !ghost) {
       return;
     }
     const { x, y } = pointerRef.current;
@@ -1067,39 +1255,46 @@ export const NotesGallery = ({
         { duration: 200, easing: "cubic-bezier(.2,.9,.3,1.25)" },
       );
     }
-  }, [ghostNoteId]);
+  }, [ghostKey]);
 
-  const startDrag = (note: NoteSummary, event: React.DragEvent) => {
+  const startDrag = (item: DragItem, event: React.DragEvent) => {
     pointerRef.current = { x: event.clientX, y: event.clientY };
-    setDraggedNoteId(note.id);
-    setGhostNoteId(note.id);
+    setDragged(item);
+    setGhost(item);
   };
 
-  const endDrag = (note: NoteSummary, event: React.DragEvent) => {
+  const endDrag = (item: DragItem, event: React.DragEvent) => {
     const wasDropped = event.dataTransfer.dropEffect !== "none";
-    setDraggedNoteId(null);
+    setDragged(null);
     setDropTarget(null);
     setHoveredFolder(null);
     hoveredFolderRef.current = null;
     // dropped: `onDrop` took the pill and the folder from here
     if (!wasDropped) {
       resetFolderProximity();
-      flyGhostBack(note.id);
+      flyGhostBack(item);
     }
   };
 
-  /** whether the note being dragged can't be dropped into `folder` */
+  /** whether what's being dragged can't be dropped into `folder` */
   const isDropDisabled = (folder: Folder | null) =>
-    !!draggedNote && !canMoveNoteTo(draggedNote, folder);
+    !!dragged && dragged.id !== folder?.id && !canDropInto(dragged, folder);
 
+  /**
+   * props making an element (a folder, a folder of the path) a drop target
+   * for moving notes and folders into a folder (`null`: the root)
+   */
   const dropTargetProps = (targetFolderId: string | null) => {
     const key = targetFolderId ?? ROOT_DROP_TARGET;
-    const targetFolder =
-      galleryFolders.find((folder) => folder.id === targetFolderId) ?? null;
+    const targetFolder = findFolder(targetFolderId);
     return {
       onDragOver: (event: React.DragEvent) => {
         // not accepting the drop shows the "not allowed" cursor
-        if (isNoteDrag(event) && !isDropDisabled(targetFolder)) {
+        if (
+          isGalleryDrag(event) &&
+          dragged?.id !== targetFolderId &&
+          !isDropDisabled(targetFolder)
+        ) {
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
           setDropTarget(key);
@@ -1114,19 +1309,27 @@ export const NotesGallery = ({
         event.preventDefault();
         setDropTarget(null);
         // the dragged card may leave the view before its `dragend` fires
-        setDraggedNoteId(null);
+        setDragged(null);
         setHoveredFolder(null);
         hoveredFolderRef.current = null;
         const noteId = event.dataTransfer.getData(NOTE_DRAG_TYPE);
-        if (!noteId) {
+        const folderId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
+        const item: DragItem | null = noteId
+          ? { type: "note", id: noteId }
+          : folderId
+          ? { type: "folder", id: folderId }
+          : null;
+        if (!item || item.id === targetFolderId) {
           return;
         }
         if (targetFolderId && folderElementsRef.current.has(targetFolderId)) {
-          dropIntoFolder(noteId, targetFolderId);
+          dropIntoFolder(item, targetFolderId);
         } else {
-          setGhostNoteId(null);
+          // a folder of the path: the card just leaves the view
+          setGhost(null);
+          resetFolderProximity();
           rememberGridPositions();
-          moveNote(noteId, targetFolderId);
+          moveItem(item, targetFolderId);
         }
       },
     };
@@ -1134,11 +1337,6 @@ export const NotesGallery = ({
 
   const normalizedQuery = query.trim().toLowerCase();
   const isSearching = !!normalizedQuery;
-
-  const folderNames = useMemo(
-    () => new Map(folders.map((folder) => [folder.id, folder.name])),
-    [folders],
-  );
 
   const visibleNotes = useMemo(
     () =>
@@ -1158,59 +1356,73 @@ export const NotesGallery = ({
   // a card left (or moved): the others slide to their new place
   useLayoutEffect(() => {
     const before = gridRectsRef.current;
-    if (!before || !gridRef.current) {
+    if (!before) {
       return;
     }
     gridRectsRef.current = null;
-    gridRef.current
-      .querySelectorAll<HTMLElement>("[data-note-id]")
-      .forEach((card) => {
-        const from = before.get(card.dataset.noteId!);
-        if (!from) {
-          return;
-        }
-        const to = card.getBoundingClientRect();
-        const dx = from.left - to.left;
-        const dy = from.top - to.top;
-        if (dx || dy) {
-          card.animate(
-            [
-              { transform: `translate(${dx}px, ${dy}px)` },
-              { transform: "none" },
-            ],
-            { duration: 380, easing: "cubic-bezier(.2,.9,.3,1.1)" },
-          );
-        }
-      });
-  }, [visibleNotes]);
+    getGridCards().forEach(([key, card]) => {
+      const from = before.get(key);
+      if (!from) {
+        return;
+      }
+      const to = card.getBoundingClientRect();
+      const dx = from.left - to.left;
+      const dy = from.top - to.top;
+      if (dx || dy) {
+        card.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+          { duration: 380, easing: "cubic-bezier(.2,.9,.3,1.1)" },
+        );
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleNotes, galleryFolders]);
 
-  // each folder's count and the notes peeking out of it, from the notes
-  // loaded, so they change as soon as a note is dropped
+  // each folder's contents ("2 pastas · 3 notas") and what peeks out of it,
+  // from the notes and folders loaded, so they change as soon as something
+  // is dropped
   const folderContents = useMemo(() => {
     const contents = new Map<
       string,
-      { count: number; papers: NoteSummary[] }
+      { description: string; papers: FolderPaper[] }
     >();
     galleryFolders.forEach((folder) => {
       // most recent first
-      const folderNotes = (notes ?? []).filter((note) =>
-        folder.kind === "favorites"
-          ? note.isFavorite
-          : note.folderId === folder.id,
-      );
+      const folderNotes: FolderPaper[] = (notes ?? [])
+        .filter((note) =>
+          folder.kind === "favorites"
+            ? note.isFavorite
+            : note.folderId === folder.id,
+        )
+        .map((note) => ({ type: "note", note }));
+      const subfolders: FolderPaper[] = folders
+        .filter((child) => child.parentId === folder.id)
+        .map((child) => ({ type: "folder", folder: child }));
       const dropped = (droppedInto.get(folder.id) ?? [])
-        .map((id) => folderNotes.find((note) => note.id === id))
-        .filter((note): note is NoteSummary => !!note);
+        .map((id) =>
+          [...folderNotes, ...subfolders].find(
+            (paper) => getPaperId(paper) === id,
+          ),
+        )
+        .filter((paper): paper is FolderPaper => !!paper);
+      // a folder inside sits in front, so it reads as holding folders
+      const rest = [...subfolders.slice(0, 1), ...folderNotes, ...subfolders];
+      const papers: FolderPaper[] = [];
+      for (const paper of [...dropped, ...rest]) {
+        if (!papers.some((other) => getPaperId(other) === getPaperId(paper))) {
+          papers.push(paper);
+        }
+      }
       contents.set(folder.id, {
-        count: notes ? folderNotes.length : folder.noteCount,
-        papers: [
-          ...dropped,
-          ...folderNotes.filter((note) => !dropped.includes(note)),
-        ].slice(0, FOLDER_PAPERS),
+        description: describeContents(
+          subfolders.length,
+          notes ? folderNotes.length : folder.noteCount,
+        ),
+        papers: papers.slice(0, FOLDER_PAPERS),
       });
     });
     return contents;
-  }, [galleryFolders, notes, droppedInto]);
+  }, [galleryFolders, folders, notes, droppedInto]);
 
   // only the notes on screen count as selected (e.g. while searching)
   const selectedNotes = visibleNotes.filter((note) => selectedIds.has(note.id));
@@ -1283,12 +1495,23 @@ export const NotesGallery = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isSelecting, dialog, isSettingsOpen, clearSelection]);
 
-  /** what dropping the note there does, shown on the pill */
+  /** what dropping the note or folder there does, shown on the pill */
   const getGhostHint = () => {
+    const item = landing?.item ?? ghost;
     if (dropTarget === ROOT_DROP_TARGET) {
       return {
-        text: isFavoritesView ? "Tirar das favoritas" : "Tirar da pasta",
+        text:
+          item?.type === "folder"
+            ? "Mover para Minhas notas"
+            : isFavoritesView
+            ? "Tirar das favoritas"
+            : "Tirar da pasta",
       };
+    }
+    // a folder of the path
+    const crumb = ancestors.find((folder) => folder.id === dropTarget);
+    if (crumb) {
+      return { text: `Mover para ${crumb.name}` };
     }
     const folderId = landing?.folderId ?? hoveredFolder?.id;
     const folder = galleryFolders.find((folder) => folder.id === folderId);
@@ -1297,7 +1520,16 @@ export const NotesGallery = ({
     }
     if (!landing && !hoveredFolder?.canDrop) {
       return {
-        text: folder.kind === "daily" ? "Só notas diárias" : "Já é favorita",
+        text:
+          item?.type === "folder"
+            ? folder.kind === "favorites"
+              ? "Só guarda notas"
+              : folder.kind === "daily"
+              ? "Só notas diárias"
+              : "Não cabe nela mesma"
+            : folder.kind === "daily"
+            ? "Só notas diárias"
+            : "Já é favorita",
         refused: true,
       };
     }
@@ -1307,14 +1539,35 @@ export const NotesGallery = ({
     };
   };
 
-  const showFolders = !isSearching && !currentFolder && !!galleryFolders.length;
+  /** why a folder doesn't take what's being dragged, on hover */
+  const getRefusalTitle = (folder: Folder) =>
+    folder.kind === "daily"
+      ? dragged?.type === "folder"
+        ? "Notas Diárias não guarda pastas"
+        : 'Só notas criadas por "Nota de hoje" ficam nesta pasta'
+      : folder.kind === "favorites"
+      ? dragged?.type === "folder"
+        ? "Favoritas não guarda pastas"
+        : "Essa nota já é favorita"
+      : "Uma pasta não pode ir para dentro dela mesma";
+
+  const ghostNote =
+    ghost?.type === "note"
+      ? notes?.find((note) => note.id === ghost.id)
+      : undefined;
+  const ghostFolder =
+    ghost?.type === "folder"
+      ? folders.find((folder) => folder.id === ghost.id)
+      : undefined;
+
+  const showFolders = !isSearching && !!galleryFolders.length;
   const isEmpty = notes && !notes.length && !galleryFolders.length;
 
   return (
     <div
       className={clsx("notes-gallery", {
         "notes-gallery--dark": editorTheme === "dark",
-        "notes-gallery--dragging": !!draggedNoteId,
+        "notes-gallery--dragging": !!dragged,
         "notes-gallery--selecting": isSelecting,
       })}
       onScroll={(event) => setIsScrolled(event.currentTarget.scrollTop > 4)}
@@ -1328,7 +1581,13 @@ export const NotesGallery = ({
           <HistoryButtons className="notes-gallery__history-button" />
         </div>
         {currentFolder ? (
-          <nav className="notes-gallery__breadcrumb" aria-label="Pastas">
+          <nav
+            className={clsx("notes-gallery__breadcrumb", {
+              // a deep path: the folders above get smaller to fit
+              "notes-gallery__breadcrumb--deep": ancestors.length > 1,
+            })}
+            aria-label="Pastas"
+          >
             <button
               type="button"
               className={clsx("notes-gallery__crumb", {
@@ -1339,12 +1598,51 @@ export const NotesGallery = ({
               title={
                 isFavoritesView
                   ? "Voltar para Minhas notas (solte uma nota aqui para tirá-la das favoritas)"
-                  : "Voltar para Minhas notas (solte uma nota aqui para tirá-la da pasta)"
+                  : "Voltar para Minhas notas (solte uma nota ou pasta aqui para levá-la para lá)"
               }
               {...dropTargetProps(null)}
             >
               Minhas notas
             </button>
+            {/* the folders above: open them, or drop on them to move up */}
+            {ancestors.map((folder, index) => (
+              <Fragment key={folder.id}>
+                {chevronRightIcon}
+                {/* a long path keeps the first and the last two */}
+                {ancestors.length > 3 &&
+                index > 0 &&
+                index < ancestors.length - 2 ? (
+                  index === 1 && (
+                    <button
+                      type="button"
+                      className="notes-gallery__crumb notes-gallery__crumb--more"
+                      title={ancestors
+                        .slice(1, -2)
+                        .map((folder) => folder.name)
+                        .join(" › ")}
+                      onClick={() =>
+                        onOpenFolder(ancestors[ancestors.length - 3].id)
+                      }
+                    >
+                      …
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    className={clsx("notes-gallery__crumb", {
+                      "notes-gallery__crumb--drop-target":
+                        dropTarget === folder.id,
+                    })}
+                    onClick={() => onOpenFolder(folder.id)}
+                    title={`Abrir ${folder.name} (solte uma nota ou pasta aqui para levá-la para lá)`}
+                    {...dropTargetProps(folder.id)}
+                  >
+                    {folder.name}
+                  </button>
+                )}
+              </Fragment>
+            ))}
             {chevronRightIcon}
             <h1
               className={clsx({
@@ -1405,12 +1703,17 @@ export const NotesGallery = ({
         >
           {calendarIcon}
         </button>
-        {!currentFolder && (
+        {/* in a folder, the new folder goes inside it */}
+        {!currentFolder?.kind && (
           <button
             type="button"
             className="notes-gallery__tool"
             onClick={createFolder}
-            title="Nova pasta"
+            title={
+              currentFolder
+                ? `Nova pasta em "${currentFolder.name}"`
+                : "Nova pasta"
+            }
             aria-label="Nova pasta"
           >
             {folderPlusIcon}
@@ -1458,8 +1761,8 @@ export const NotesGallery = ({
           <h2 className="notes-gallery__section-title">Pastas</h2>
           <ul className="notes-gallery__folders">
             {galleryFolders.map((folder) => {
-              const { count, papers } = folderContents.get(folder.id) ?? {
-                count: folder.noteCount,
+              const { description, papers } = folderContents.get(folder.id) ?? {
+                description: describeContents(0, folder.noteCount),
                 papers: [],
               };
               return (
@@ -1474,22 +1777,25 @@ export const NotesGallery = ({
                   }}
                   folder={folder}
                   papers={papers}
-                  count={count}
-                  arrivedNoteId={
-                    arrived?.folderId === folder.id ? arrived.noteId : null
+                  contents={description}
+                  arrivedId={
+                    arrived?.folderId === folder.id ? arrived.itemId : null
                   }
-                  landingNoteId={
-                    landing?.folderId === folder.id ? landing.noteId : null
+                  landingId={
+                    landing?.folderId === folder.id ? landing.item.id : null
                   }
                   isDropTarget={dropTarget === folder.id}
                   isDropDisabled={isDropDisabled(folder)}
                   isLanding={landing?.folderId === folder.id}
                   isClosing={closingFolderId === folder.id}
+                  isDragging={draggedFolderId === folder.id}
+                  isLeaving={
+                    landing?.item.type === "folder" &&
+                    landing.item.id === folder.id
+                  }
                   title={
                     isDropDisabled(folder)
-                      ? folder.kind === "daily"
-                        ? 'Só notas criadas por "Nota de hoje" ficam nesta pasta'
-                        : "Essa nota já é favorita"
+                      ? getRefusalTitle(folder)
                       : folder.kind === "favorites"
                       ? "As notas marcadas com a estrela, de todas as pastas (solte uma nota aqui para favoritá-la)"
                       : undefined
@@ -1498,6 +1804,12 @@ export const NotesGallery = ({
                   onOpen={() => onOpenFolder(folder.id)}
                   onRename={() => renameFolder(folder)}
                   onDelete={() => deleteFolder(folder)}
+                  onDragStart={(event) =>
+                    startDrag({ type: "folder", id: folder.id }, event)
+                  }
+                  onDragEnd={(event) =>
+                    endDrag({ type: "folder", id: folder.id }, event)
+                  }
                 />
               );
             })}
@@ -1514,15 +1826,19 @@ export const NotesGallery = ({
         </p>
       )}
 
-      {!isSearching && currentFolder && notes && !visibleNotes.length && (
-        <p className="notes-gallery__empty">
-          {currentFolder.kind === "daily"
-            ? 'Use "Nota de hoje" para criar a nota do dia.'
-            : currentFolder.kind === "favorites"
-            ? "Nenhuma nota favorita. Marque a estrela de uma nota para encontrá-la aqui."
-            : 'Pasta vazia. Crie uma nota aqui ou, em "Minhas notas", arraste notas até esta pasta.'}
-        </p>
-      )}
+      {!isSearching &&
+        currentFolder &&
+        notes &&
+        !visibleNotes.length &&
+        !galleryFolders.length && (
+          <p className="notes-gallery__empty">
+            {currentFolder.kind === "daily"
+              ? 'Use "Nota de hoje" para criar a nota do dia.'
+              : currentFolder.kind === "favorites"
+              ? "Nenhuma nota favorita. Marque a estrela de uma nota para encontrá-la aqui."
+              : "Pasta vazia. Crie uma nota ou uma pasta aqui, ou arraste notas e pastas até ela."}
+          </p>
+        )}
 
       <ul ref={gridRef} className="notes-gallery__grid">
         {visibleNotes.map((note) => (
@@ -1531,12 +1847,13 @@ export const NotesGallery = ({
             note={note}
             folderName={
               (isSearching || isFavoritesView) && note.folderId
-                ? folderNames.get(note.folderId)
+                ? folderPaths.get(note.folderId)
                 : undefined
             }
             isDragging={draggedNoteId === note.id}
             isLeaving={
-              landing?.noteId === note.id &&
+              landing?.item.type === "note" &&
+              landing.item.id === note.id &&
               landing.folderId !== FAVORITES_FOLDER_ID
             }
             isSelected={selectedIds.has(note.id)}
@@ -1547,8 +1864,10 @@ export const NotesGallery = ({
             onRename={() => renameNote(note)}
             onDuplicate={() => run(() => notesApi.duplicate(note.id))}
             onDelete={() => deleteNote(note)}
-            onDragStart={(event) => startDrag(note, event)}
-            onDragEnd={(event) => endDrag(note, event)}
+            onDragStart={(event) =>
+              startDrag({ type: "note", id: note.id }, event)
+            }
+            onDragEnd={(event) => endDrag({ type: "note", id: note.id }, event)}
           />
         ))}
       </ul>
@@ -1595,10 +1914,23 @@ export const NotesGallery = ({
         <DragGhost
           ref={ghostRef}
           note={ghostNote}
-          folderName={
+          title={ghostNote.title || UNTITLED}
+          subtitle={`${
             ghostNote.folderId
-              ? folderNames.get(ghostNote.folderId) ?? "Minhas notas"
+              ? folderPaths.get(ghostNote.folderId) ?? "Minhas notas"
               : "Minhas notas"
+          } · ${dayFormatter.format(ghostNote.updatedAt)}`}
+          hint={getGhostHint()}
+        />
+      )}
+      {ghostFolder && (
+        <DragGhost
+          ref={ghostRef}
+          note={null}
+          title={ghostFolder.name}
+          subtitle={
+            folderContents.get(ghostFolder.id)?.description ??
+            describeContents(0, ghostFolder.noteCount)
           }
           hint={getGhostHint()}
         />

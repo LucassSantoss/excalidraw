@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawTextElement } from "@excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
-import { foldersApi } from "./notesApi";
+import { foldersApi, getFolderPaths } from "./notesApi";
 import {
   getElementTextLinks,
   getNoteLinkRefs,
@@ -384,11 +384,7 @@ export const NoteLinkSuggestions = ({
   useEffect(() => {
     foldersApi
       .list()
-      .then((folders) =>
-        setFolderNames(
-          new Map(folders.map((folder) => [folder.id, folder.name])),
-        ),
-      )
+      .then((folders) => setFolderNames(getFolderPaths(folders)))
       .catch(() => {});
   }, []);
 

@@ -393,6 +393,7 @@ describe("notes API: daily notes", () => {
         id: first.body.folderId,
         name: "Notas Diárias",
         kind: "daily",
+        parentId: null,
         createdAt: expect.any(Number),
         noteCount: 1,
       },
@@ -580,6 +581,139 @@ describe("notes API: folders", () => {
     );
   });
 
+  it("keeps folders inside folders, and moves them", async () => {
+    const work = await createFolder("Work");
+    const clients = (
+      await request("POST", "/api/folders", {
+        name: "Clients",
+        parentId: work.id,
+      })
+    ).body;
+    expect(clients).toMatchObject({ name: "Clients", parentId: work.id });
+    expect(work.parentId).toBe(null);
+    const acme = (
+      await request("POST", "/api/folders", {
+        name: "Acme",
+        parentId: clients.id,
+      })
+    ).body;
+    // notes go into any folder, however deep
+    expect((await createNote({ folderId: acme.id })).folderId).toBe(acme.id);
+
+    const home = await createFolder("Home");
+    // moving keeps the name; renaming keeps the place
+    expect(
+      await request("PUT", `/api/folders/${clients.id}`, {
+        parentId: home.id,
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: { name: "Clients", parentId: home.id },
+    });
+    expect(
+      (await request("PUT", `/api/folders/${clients.id}`, { name: "Clientes" }))
+        .body,
+    ).toMatchObject({ name: "Clientes", parentId: home.id });
+    expect(
+      (await request("PUT", `/api/folders/${clients.id}`, { parentId: null }))
+        .body.parentId,
+    ).toBe(null);
+    expect(
+      (await request("GET", "/api/folders")).body.find(
+        (folder: { id: string }) => folder.id === acme.id,
+      ).parentId,
+    ).toBe(clients.id);
+  });
+
+  it("doesn't let a folder go inside itself", async () => {
+    const a = await createFolder("A");
+    const b = (
+      await request("POST", "/api/folders", { name: "B", parentId: a.id })
+    ).body;
+    const c = (
+      await request("POST", "/api/folders", { name: "C", parentId: b.id })
+    ).body;
+    const loop = {
+      status: 400,
+      body: { error: "a folder can't go inside itself" },
+    };
+    expect(
+      await request("PUT", `/api/folders/${a.id}`, { parentId: a.id }),
+    ).toMatchObject(loop);
+    expect(
+      await request("PUT", `/api/folders/${a.id}`, { parentId: c.id }),
+    ).toMatchObject(loop);
+    expect(
+      await request("PUT", `/api/folders/${a.id}`, { parentId: "missing" }),
+    ).toMatchObject({
+      status: 400,
+      body: { error: "parent folder not found" },
+    });
+    expect(
+      await request("POST", "/api/folders", { name: "x", parentId: "missing" }),
+    ).toMatchObject({
+      status: 400,
+      body: { error: "parent folder not found" },
+    });
+    // nothing moved
+    expect(
+      (await request("GET", "/api/folders")).body.map(
+        (folder: { name: string; parentId: string | null }) => [
+          folder.name,
+          folder.parentId,
+        ],
+      ),
+    ).toEqual([
+      ["A", null],
+      ["B", a.id],
+      ["C", b.id],
+    ]);
+  });
+
+  it("deletes a folder, moving what's inside up one level", async () => {
+    const work = await createFolder("Work");
+    const clients = (
+      await request("POST", "/api/folders", {
+        name: "Clients",
+        parentId: work.id,
+      })
+    ).body;
+    const acme = (
+      await request("POST", "/api/folders", {
+        name: "Acme",
+        parentId: clients.id,
+      })
+    ).body;
+    const note = await createNote({ folderId: clients.id });
+    const deep = await createNote({ folderId: acme.id });
+
+    expect((await request("DELETE", `/api/folders/${clients.id}`)).status).toBe(
+      204,
+    );
+    expect((await request("GET", `/api/notes/${note.id}`)).body.folderId).toBe(
+      work.id,
+    );
+    expect((await request("GET", `/api/notes/${deep.id}`)).body.folderId).toBe(
+      acme.id,
+    );
+    const folders = (await request("GET", "/api/folders")).body;
+    expect(
+      folders.find((folder: { id: string }) => folder.id === acme.id).parentId,
+    ).toBe(work.id);
+    expect(
+      folders.find((folder: { id: string }) => folder.id === work.id).noteCount,
+    ).toBe(1);
+
+    // at the root, what's inside goes to the root
+    await request("DELETE", `/api/folders/${work.id}`);
+    expect((await request("GET", `/api/notes/${note.id}`)).body.folderId).toBe(
+      null,
+    );
+    expect((await request("GET", "/api/folders")).body).toMatchObject([
+      { name: "Acme", parentId: null },
+    ]);
+  });
+
   it("protects the daily notes folder", async () => {
     const { folderId } = (
       await request("POST", "/api/notes/daily", { date: "2026-01-01" })
@@ -594,6 +728,23 @@ describe("notes API: folders", () => {
     expect(await request("DELETE", `/api/folders/${folderId}`)).toMatchObject(
       error,
     );
+    // it stays at the root and holds no folders
+    const work = await createFolder("Work");
+    expect(
+      await request("PUT", `/api/folders/${folderId}`, { parentId: work.id }),
+    ).toMatchObject(error);
+    expect(
+      await request("POST", "/api/folders", { name: "x", parentId: folderId }),
+    ).toMatchObject({
+      status: 403,
+      body: { error: "this folder can't hold other folders" },
+    });
+    expect(
+      await request("PUT", `/api/folders/${work.id}`, { parentId: folderId }),
+    ).toMatchObject({
+      status: 403,
+      body: { error: "this folder can't hold other folders" },
+    });
   });
 });
 
@@ -726,6 +877,36 @@ describe("notes API: database", () => {
       (await request("POST", "/api/notes/daily", { date: "2026-01-01" }))
         .status,
     ).toBe(200);
+  });
+
+  it("migrates databases from before folders inside folders", async () => {
+    const note = await createNote({
+      folderId: (await createFolder("Work")).id,
+    });
+    await stopServer();
+    // the folders table of older versions: no parent_id
+    const db = new DatabaseSync(dbFile);
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE old_folders (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT UNIQUE,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO old_folders SELECT id, name, kind, created_at FROM folders;
+      DROP TABLE folders;
+      ALTER TABLE old_folders RENAME TO folders;
+    `);
+    db.close();
+
+    await startServer();
+    expect((await request("GET", "/api/folders")).body).toMatchObject([
+      { name: "Work", parentId: null, noteCount: 1 },
+    ]);
+    const sub = await request("POST", "/api/folders", {
+      name: "Sub",
+      parentId: note.folderId,
+    });
+    expect(sub.body.parentId).toBe(note.folderId);
   });
 
   it("moves regular notes out of the daily folder on start", async () => {
@@ -956,6 +1137,50 @@ describe("notes API: exporting and importing the database", () => {
     expect(
       (await request("GET", "/api/notes/search?q=tesouro")).body,
     ).toHaveLength(1);
+  });
+
+  it("imports folders inside folders, and older backups at the root", async () => {
+    const work = await createFolder("Work");
+    const clients = (
+      await request("POST", "/api/folders", {
+        name: "Clients",
+        parentId: work.id,
+      })
+    ).body;
+    const exported = await exportDatabase();
+    await request("DELETE", `/api/folders/${clients.id}`);
+    expect((await upload("/api/database/import", exported.data)).status).toBe(
+      200,
+    );
+    expect(
+      (await request("GET", "/api/folders")).body.find(
+        (folder: { id: string }) => folder.id === clients.id,
+      ).parentId,
+    ).toBe(work.id);
+
+    // a backup from before folders could hold folders
+    const old = createDatabaseFile(`
+      CREATE TABLE folders (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT UNIQUE,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE notes (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
+        elements TEXT NOT NULL DEFAULT '[]', app_state TEXT NOT NULL DEFAULT '{}',
+        thumbnail BLOB, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
+      );
+      INSERT INTO folders (id, name, created_at) VALUES ('f', 'Faculdade', 1);
+      INSERT INTO notes (id, title, created_at, updated_at, folder_id)
+        VALUES ('n', 'Aula', 1, 1, 'f');
+    `);
+    expect(await upload("/api/database/import", old)).toMatchObject({
+      status: 200,
+      body: { imported: { noteCount: 1, folderCount: 1 } },
+    });
+    expect((await request("GET", "/api/folders")).body).toMatchObject([
+      { id: "f", name: "Faculdade", parentId: null, noteCount: 1 },
+    ]);
   });
 
   it("imports a copy of the app's own database file (WAL mode)", async () => {

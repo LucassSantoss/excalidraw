@@ -46,12 +46,14 @@ export const openDatabase = (dbFile: string) => {
       updated_at INTEGER NOT NULL
     );
 
-    -- single level of folders; \`kind\` marks app-managed folders (e.g. the
-    -- daily notes one), which can't be renamed or deleted
+    -- folders, inside one another through \`parent_id\` (NULL: at the
+    -- root); \`kind\` marks app-managed folders (e.g. the daily notes one),
+    -- which stay at the root and can't be renamed, moved or deleted
     CREATE TABLE IF NOT EXISTS folders (
       id         TEXT PRIMARY KEY,
       name       TEXT NOT NULL,
       kind       TEXT UNIQUE,
+      parent_id  TEXT REFERENCES folders(id) ON DELETE SET NULL,
       created_at INTEGER NOT NULL
     );
 
@@ -64,6 +66,18 @@ export const openDatabase = (dbFile: string) => {
       PRIMARY KEY (slot, position)
     );
   `);
+
+  // migrate databases created before folders could hold folders: they all
+  // stay at the root
+  const folderColumns = new Set(
+    (db.prepare("PRAGMA table_info(folders)").all() as { name: string }[]).map(
+      (column) => column.name,
+    ),
+  );
+  if (!folderColumns.has("parent_id")) {
+    db.exec(`ALTER TABLE folders ADD COLUMN parent_id TEXT
+      REFERENCES folders(id) ON DELETE SET NULL`);
+  }
 
   // migrate databases created before folders existed
   const noteColumns = new Set(
@@ -129,6 +143,7 @@ export const openDatabase = (dbFile: string) => {
   }
   db.exec(`
     CREATE INDEX IF NOT EXISTS notes_folder_id ON notes (folder_id);
+    CREATE INDEX IF NOT EXISTS folders_parent_id ON folders (parent_id);
     CREATE UNIQUE INDEX IF NOT EXISTS notes_daily_date ON notes (daily_date)
       WHERE daily_date IS NOT NULL;
   `);
