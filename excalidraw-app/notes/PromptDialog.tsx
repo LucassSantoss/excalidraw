@@ -3,11 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import "./PromptDialog.scss";
 
+import type { ReactNode } from "react";
+
 type PromptOptions = {
   title: string;
   confirmLabel: string;
   defaultValue?: string;
   placeholder?: string;
+  /** a line under the input */
+  hint?: ReactNode;
 };
 
 type ConfirmOptions = {
@@ -80,6 +84,9 @@ const PromptDialog = ({
             aria-label={title}
             onChange={(event) => setValue(event.target.value)}
           />
+        )}
+        {options.type === "prompt" && options.hint && (
+          <p className="notes-dialog__hint">{options.hint}</p>
         )}
         <div className="notes-dialog__actions">
           <button type="button" onClick={() => onClose(null)}>

@@ -1,18 +1,12 @@
+@use "./notesColors" as colors;
+
 .notes-gallery {
-  --notes-bg: #f8f9fa;
-  --notes-surface: #ffffff;
-  --notes-border: #e2e2e7;
-  --notes-text: #1b1b1f;
-  --notes-text-muted: #6b6b76;
-  --notes-primary: #6965db;
-  --notes-primary-hover: #5753d0;
-  --notes-danger: #db6965;
+  @include colors.notes-base-colors;
   --notes-thumbnail-bg: #ffffff;
   --notes-drop-bg: rgba(105, 101, 219, 0.1);
   --notes-star: #f59f00;
   --notes-star-fill: #fcc419;
   --notes-star-bg: rgba(252, 196, 25, 0.16);
-  --notes-primary-rgb: 105, 101, 219;
   // folders: a card, the back with its tab, a glass pocket in front
   --notes-folder-card: #ffffff;
   --notes-folder-border: #e6e6ec;
@@ -46,16 +40,9 @@
   font-family: "Assistant", system-ui, -apple-system, sans-serif;
 
   &--dark {
-    --notes-bg: #121212;
-    --notes-surface: #1e1e22;
-    --notes-border: #2e2e33;
-    --notes-text: #e3e3e8;
-    --notes-text-muted: #9a9aa5;
-    --notes-primary: #a8a5ff;
-    --notes-primary-hover: #bbb8ff;
+    @include colors.notes-base-colors-dark;
     --notes-thumbnail-bg: #f1f1f4;
     --notes-drop-bg: rgba(168, 165, 255, 0.15);
-    --notes-primary-rgb: 168, 165, 255;
     --notes-folder-card: #17171b;
     --notes-folder-border: #25252b;
     --notes-folder-back: #2b2b33;
@@ -620,6 +607,11 @@
       background: rgba(77, 171, 247, 0.2);
       color: #4dabf7;
     }
+
+    &--templates {
+      background: rgba(var(--notes-primary-rgb), 0.14);
+      color: var(--notes-primary);
+    }
   }
 
   &__folder-name {
@@ -919,6 +911,29 @@
 
   .notes-gallery--dark &__create {
     color: #121212 !important;
+  }
+
+  // what a folder is for, under the header ("Modelos")
+  &__hint {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin: -0.75rem 0 1.25rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 0.65rem;
+    background: var(--notes-fill);
+    color: var(--notes-text-muted);
+    font-size: 0.92rem;
+    line-height: 1.4;
+
+    code {
+      padding: 0.05rem 0.3rem;
+      border-radius: 0.3rem;
+      background: var(--notes-surface);
+      color: var(--notes-text);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 0.85rem;
+    }
   }
 
   &__error {

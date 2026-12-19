@@ -16,6 +16,7 @@ import {
   splitByQuery,
 } from "./attachmentSearch";
 import { getDailyNoteTitle, isTodayQuery, toISODate } from "./dailyNotes";
+import { getOrCreateDailyNote } from "./noteTemplates";
 import {
   describeFolderContent,
   findFolders,
@@ -29,6 +30,7 @@ import {
   galleryIcon,
   pdfIcon,
   starIcon,
+  templateIcon,
 } from "./icons";
 import { foldersApi, getFolderPaths, notesApi } from "./notesApi";
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
@@ -72,6 +74,8 @@ const getFolderIcon = (folder: SearchFolder) =>
     ? calendarIcon
     : folder.kind === "favorites"
     ? starIcon
+    : folder.kind === "templates"
+    ? templateIcon
     : folderIcon;
 
 const SECTION_TITLES: Record<Item["type"], string | null> = {
@@ -407,8 +411,7 @@ export const QuickSearch = ({
     } else if (item && !isCreatingDaily) {
       // a daily note like the gallery's "Nota de hoje": in "Notas Diárias"
       setIsCreatingDaily(true);
-      notesApi
-        .daily(toISODate(item.date), getDailyNoteTitle(item.date))
+      getOrCreateDailyNote(item.date)
         .then(openNote)
         .catch((error) => {
           console.error("Failed to create today's note", error);

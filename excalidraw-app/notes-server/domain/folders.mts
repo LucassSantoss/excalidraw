@@ -2,8 +2,9 @@ import { ForbiddenError, InvalidInputError } from "./errors.mts";
 
 /**
  * Folders, which can hold other folders (`parentId`, `null`: at the root).
- * App-managed folders have a `kind` (the daily notes one): they stay at the
- * root, hold no folders and can't be renamed, moved or deleted.
+ * App-managed folders have a `kind` (the daily notes one, the templates one):
+ * they stay at the root, hold no folders and can't be renamed, moved or
+ * deleted.
  */
 export type Folder = {
   id: string;
@@ -18,6 +19,9 @@ export type Folder = {
 
 export const DAILY_FOLDER_KIND = "daily";
 export const DAILY_FOLDER_NAME = "Notas Diárias";
+/** the notes new ones can start from ("Nova nota" ▾, "Salvar como modelo") */
+export const TEMPLATES_FOLDER_KIND = "templates";
+export const TEMPLATES_FOLDER_NAME = "Modelos";
 
 export const parseFolderName = (name: unknown) => {
   const trimmed = typeof name === "string" ? name.trim() : "";
@@ -57,13 +61,16 @@ export const assertFolderCanMoveInto = (
   }
 };
 
-/** the daily notes folder only holds daily notes */
+/** the daily notes folder only holds daily notes, which can't be templates */
 export const assertFolderAcceptsNote = (
   folder: Folder,
   isDailyNote: boolean,
 ) => {
   if (folder.kind === DAILY_FOLDER_KIND && !isDailyNote) {
     throw new ForbiddenError("only daily notes can be in this folder");
+  }
+  if (folder.kind === TEMPLATES_FOLDER_KIND && isDailyNote) {
+    throw new ForbiddenError("daily notes can't be templates");
   }
 };
 

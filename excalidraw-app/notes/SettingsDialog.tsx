@@ -34,6 +34,7 @@ import {
   useNavigationShortcut,
 } from "./navigationShortcuts";
 import { ApiError, databaseApi } from "./notesApi";
+import { setDailyTemplateId, useDailyTemplateId } from "./noteTemplates";
 import {
   checkShortcut,
   formatShortcut,
@@ -56,7 +57,7 @@ import type {
   SideMouseButton,
 } from "./navigationShortcuts";
 import type { AppTheme } from "../useHandleAppTheme";
-import type { DatabaseSummary } from "./notesApi";
+import type { DatabaseSummary, NoteSummary } from "./notesApi";
 import type { Shortcut } from "./searchShortcut";
 
 const pluralize = (count: number, singular: string, plural: string) =>
@@ -326,6 +327,47 @@ const ThemeSection = () => {
         {appTheme === "system"
           ? "Segue o modo claro ou escuro do sistema e muda junto com ele."
           : "Vale para a galeria, a busca e o editor das notas."}
+      </p>
+    </section>
+  );
+};
+
+/** the template "Nota de hoje" creates the day's note from (or none) */
+const DailyTemplateSection = ({
+  templates,
+}: {
+  templates: readonly NoteSummary[];
+}) => {
+  const templateId = useDailyTemplateId();
+  // a deleted (or moved out) template counts as none
+  const value = templates.some((template) => template.id === templateId)
+    ? templateId!
+    : "";
+  return (
+    <section className="notes-settings__section">
+      <h3>Nota de hoje</h3>
+      <label className="notes-settings__buttons notes-settings__row">
+        <span className="notes-settings__row-label">Modelo</span>
+        {/* its own arrow, away from the edge (the native one hugs it) */}
+        <span className="notes-settings__select-wrap">
+          <select
+            className="notes-settings__select"
+            value={value}
+            onChange={(event) => setDailyTemplateId(event.target.value || null)}
+          >
+            <option value="">Nenhum (nota em branco)</option>
+            {templates.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.title || "Sem título"}
+              </option>
+            ))}
+          </select>
+        </span>
+      </label>
+      <p className="notes-settings__hint">
+        {templates.length
+          ? "A nota do dia já nasce com o modelo escolhido. As notas de dias que já existem não mudam."
+          : 'Você ainda não tem modelos. Abra uma nota e escolha "Salvar como modelo" no menu dela.'}
       </p>
     </section>
   );
@@ -601,9 +643,12 @@ type View =
  * after the server saved a backup of them.
  */
 export const SettingsDialog = ({
+  templates = [],
   onClose,
   onImported,
 }: {
+  /** the notes of "Modelos", for the daily note's template */
+  templates?: readonly NoteSummary[];
   onClose: () => void;
   /** the notes were replaced: refresh what's shown */
   onImported: () => void;
@@ -692,6 +737,7 @@ export const SettingsDialog = ({
         <>
           <h2>Configurações</h2>
           <ThemeSection />
+          <DailyTemplateSection templates={templates} />
           <SearchShortcutSection
             message={shortcutMessage}
             onMessage={setShortcutMessage}

@@ -1,0 +1,24 @@
+// the notes' base colors, shared by the gallery and the dialogs, which the
+// note editor shows too (outside the gallery, see `.notes-dialog-theme`)
+@mixin notes-base-colors {
+  --notes-bg: #f8f9fa;
+  --notes-surface: #ffffff;
+  --notes-border: #e2e2e7;
+  --notes-text: #1b1b1f;
+  --notes-text-muted: #6b6b76;
+  --notes-primary: #6965db;
+  --notes-primary-hover: #5753d0;
+  --notes-danger: #db6965;
+  --notes-primary-rgb: 105, 101, 219;
+}
+
+@mixin notes-base-colors-dark {
+  --notes-bg: #121212;
+  --notes-surface: #1e1e22;
+  --notes-border: #2e2e33;
+  --notes-text: #e3e3e8;
+  --notes-text-muted: #9a9aa5;
+  --notes-primary: #a8a5ff;
+  --notes-primary-hover: #bbb8ff;
+  --notes-primary-rgb: 168, 165, 255;
+}

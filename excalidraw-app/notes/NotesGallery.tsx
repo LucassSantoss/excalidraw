@@ -29,6 +29,7 @@ import {
   folderPlusIcon,
   settingsIcon,
   starIcon,
+  templateIcon,
 } from "./icons";
 import {
   FAVORITES_FOLDER_ID,
@@ -38,8 +39,14 @@ import {
   isFolderInside,
   notesApi,
 } from "./notesApi";
+import { NewNoteButton } from "./NewNoteButton";
+import {
+  createNoteFromTemplate,
+  getOrCreateDailyNote,
+  getTemplates,
+  TEMPLATE_DATE_PLACEHOLDER,
+} from "./noteTemplates";
 import { usePromptDialog } from "./PromptDialog";
-import { getDailyNoteTitle, toISODate } from "./dailyNotes";
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 import { SettingsDialog } from "./SettingsDialog";
 import { renderThumbnail } from "./thumbnail";
@@ -151,6 +158,8 @@ const isGalleryDrag = (event: React.DragEvent) =>
 const canMoveNoteTo = (note: NoteSummary, folder: Folder | null) =>
   folder?.kind === "daily"
     ? note.isDaily
+    : folder?.kind === "templates"
+    ? !note.isDaily
     : folder?.kind !== "favorites" || !note.isFavorite;
 
 /**
@@ -174,6 +183,8 @@ const getFolderIcon = (folder: Folder) =>
     ? calendarIcon
     : folder.kind === "favorites"
     ? starIcon
+    : folder.kind === "templates"
+    ? templateIcon
     : folderIcon;
 
 /** starred notes first; otherwise keeps the order (most recent first) */
@@ -720,6 +731,11 @@ export const NotesGallery = ({
       : folders.find((folder) => folder.id === folderId);
   const currentFolderId = currentFolder?.id ?? null;
   const isFavoritesView = currentFolder?.kind === "favorites";
+  const isTemplatesView = currentFolder?.kind === "templates";
+  const templates = useMemo(
+    () => getTemplates(notes ?? [], folders),
+    [notes, folders],
+  );
 
   // the folders shown: at the root, those at the root, "Favoritas" and
   // "Notas Diárias" only while they hold notes (they come back with the
@@ -778,13 +794,25 @@ export const NotesGallery = ({
       .then(onOpenNote)
       .catch((error) => setError(error.message));
 
-  const openDailyNote = () => {
-    const today = new Date();
-    notesApi
-      .daily(toISODate(today), getDailyNoteTitle(today))
+  const createNoteFrom = (template: NoteSummary) =>
+    createNoteFromTemplate(template.id, currentFolderId)
       .then(onOpenNote)
       .catch((error) => setError(error.message));
-  };
+
+  /** opens "Modelos", created the first time */
+  const openTemplates = () =>
+    foldersApi
+      .templates()
+      .then(async (folder) => {
+        await refresh();
+        onOpenFolder(folder.id);
+      })
+      .catch((error) => setError(error.message));
+
+  const openDailyNote = () =>
+    getOrCreateDailyNote(new Date())
+      .then(onOpenNote)
+      .catch((error) => setError(error.message));
 
   const renameNote = async (note: NoteSummary) => {
     const title = await prompt({
@@ -1520,13 +1548,15 @@ export const NotesGallery = ({
       return {
         text:
           item?.type === "folder"
-            ? folder.kind === "favorites"
+            ? folder.kind === "favorites" || folder.kind === "templates"
               ? "Só guarda notas"
               : folder.kind === "daily"
               ? "Só notas diárias"
               : "Não cabe nela mesma"
             : folder.kind === "daily"
             ? "Só notas diárias"
+            : folder.kind === "templates"
+            ? "Nota diária não vira modelo"
             : "Já é favorita",
         refused: true,
       };
@@ -1547,6 +1577,10 @@ export const NotesGallery = ({
       ? dragged?.type === "folder"
         ? "Favoritas não guarda pastas"
         : "Essa nota já é favorita"
+      : folder.kind === "templates"
+      ? dragged?.type === "folder"
+        ? "Modelos não guarda pastas"
+        : "Uma nota diária não pode virar modelo"
       : "Uma pasta não pode ir para dentro dela mesma";
 
   const ghostNote =
@@ -1718,13 +1752,21 @@ export const NotesGallery = ({
           </button>
         )}
         {!currentFolder?.kind && (
+          <NewNoteButton
+            templates={templates}
+            onCreateBlank={createNote}
+            onCreateFromTemplate={createNoteFrom}
+            onManageTemplates={openTemplates}
+          />
+        )}
+        {isTemplatesView && (
           <button
             type="button"
             className="notes-gallery__create"
             onClick={createNote}
           >
             {PlusIcon}
-            Nova nota
+            Novo modelo
           </button>
         )}
         <button
@@ -1739,6 +1781,17 @@ export const NotesGallery = ({
       </header>
 
       {error && <p className="notes-gallery__error">{error}</p>}
+
+      {isTemplatesView && (
+        <p className="notes-gallery__hint">
+          {templateIcon}
+          <span>
+            Estes modelos aparecem na seta do Nova nota. Abra um para editar.
+            Escreva <code>{TEMPLATE_DATE_PLACEHOLDER}</code> em um texto para
+            ele virar a data do dia na nota nova.
+          </span>
+        </p>
+      )}
 
       {isEmpty && (
         <div className="notes-gallery__empty">
@@ -1832,6 +1885,8 @@ export const NotesGallery = ({
           <p className="notes-gallery__empty">
             {currentFolder.kind === "daily"
               ? 'Use "Nota de hoje" para criar a nota do dia.'
+              : currentFolder.kind === "templates"
+              ? 'Nenhum modelo ainda. Crie um em "Novo modelo", ou abra uma nota e escolha "Salvar como modelo" no menu dela.'
               : currentFolder.kind === "favorites"
               ? "Nenhuma nota favorita. Marque a estrela de uma nota para encontrá-la aqui."
               : "Pasta vazia. Crie uma nota ou uma pasta aqui, ou arraste notas e pastas até ela."}
@@ -1937,6 +1992,7 @@ export const NotesGallery = ({
       {dialog}
       {isSettingsOpen && (
         <SettingsDialog
+          templates={templates}
           onClose={() => setIsSettingsOpen(false)}
           onImported={() => {
             clearSelection();

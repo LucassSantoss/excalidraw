@@ -1,3 +1,5 @@
+@use "./notesColors" as colors;
+
 // rendered inside `.notes-gallery`, so it inherits its theme variables
 .notes-dialog {
   width: min(26rem, calc(100vw - 2rem));
@@ -38,6 +40,21 @@
 
     &:focus {
       border-color: var(--notes-primary);
+    }
+  }
+
+  &__hint {
+    margin: 0.6rem 0 0 !important;
+    font-size: 0.88rem;
+    line-height: 1.45 !important;
+
+    code {
+      padding: 0.05rem 0.3rem;
+      border-radius: 0.3rem;
+      background: var(--notes-bg);
+      color: var(--notes-text);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 0.82rem;
     }
   }
 
@@ -88,5 +105,25 @@
         background: #c4524e !important;
       }
     }
+  }
+}
+
+// a dialog outside the gallery (the note editor): its colors and font
+.notes-dialog-theme {
+  @include colors.notes-base-colors;
+  font-family: "Assistant", system-ui, -apple-system, sans-serif;
+
+  &--dark {
+    @include colors.notes-base-colors-dark;
+  }
+
+  .notes-dialog button {
+    color: var(--notes-text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  &--dark .notes-dialog__confirm {
+    color: #121212 !important;
   }
 }

@@ -60,9 +60,10 @@ export type Folder = {
   /**
    * set for app-managed folders (can't be renamed, moved or deleted, and
    * hold no folders). "favorites" isn't stored: the gallery lists the
-   * starred notes from every folder in it
+   * starred notes from every folder in it. "templates" ("Modelos") holds
+   * the notes new ones can start from
    */
-  kind: "daily" | "favorites" | null;
+  kind: "daily" | "favorites" | "templates" | null;
   /** the folder holding this one (`null`: at the root) */
   parentId: string | null;
   createdAt: number;
@@ -264,6 +265,8 @@ export const foldersApi = {
     }),
   /** what's inside (notes and folders) moves up one level, not deleted */
   remove: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
+  /** "Modelos", created the first time it's needed */
+  templates: () => request<Folder>("/folders/templates", { method: "POST" }),
 };
 
 export const libraryApi = {
