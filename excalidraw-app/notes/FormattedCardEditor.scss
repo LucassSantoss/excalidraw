@@ -1,0 +1,289 @@
+// the editor of a formatted text card: the same sizes and colors as the
+// card's picture (`CARD_STYLE` and `CARD_COLORS` in formattedCard.ts)
+.fcard-editor {
+  --fcard-bg: #ffffff;
+  --fcard-fg: #1e1e1e;
+  --fcard-muted: #6b6b76;
+  --fcard-line: #e1e1ea;
+  --fcard-head: #f6f6fa;
+  --fcard-accent: #6965db;
+  --fcard-code: #f2f2f7;
+  --fcard-box: #b9b9c8;
+
+  position: fixed;
+  z-index: 4;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--fcard-bg);
+  color: var(--fcard-fg);
+  box-shadow: 0 0 0 1px var(--fcard-accent),
+    0 0 0 4px color-mix(in srgb, var(--fcard-accent) 22%, transparent),
+    0 8px 24px rgba(0, 0, 0, 0.1);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: text;
+
+  // the card's colors through the editor's dark theme filter
+  &--dark {
+    --fcard-bg: #121212;
+    --fcard-fg: #d3d3d3;
+    --fcard-muted: #909099;
+    --fcard-line: #2b2b32;
+    --fcard-head: #19191d;
+    --fcard-accent: #8a86ec;
+    --fcard-code: #1c1c21;
+    --fcard-box: #4c4c59;
+    box-shadow: 0 0 0 1px var(--fcard-accent),
+      0 0 0 4px color-mix(in srgb, var(--fcard-accent) 22%, transparent),
+      0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 18px 0 36px;
+    border-bottom: 1px solid var(--fcard-line);
+    border-radius: 14px 14px 0 0;
+    background: var(--fcard-head);
+    font-size: 13px;
+  }
+
+  &__title {
+    flex: 1;
+    overflow: hidden;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__badge {
+    padding: 0 7px;
+    border: 1px solid var(--fcard-line);
+    border-radius: 999px;
+    color: var(--fcard-muted);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  &__body {
+    flex: 1;
+    padding: 12px 18px 14px;
+  }
+
+  &__block {
+    position: relative;
+    min-height: 24px;
+    margin-top: 2px;
+    outline: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    &:first-child {
+      margin-top: 0;
+    }
+
+    &.is-empty::after {
+      content: attr(data-placeholder);
+      color: var(--fcard-muted);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    &[data-type="h1"] {
+      margin-top: 8px;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 32px;
+    }
+
+    &[data-type="h2"] {
+      margin-top: 10px;
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 26px;
+    }
+
+    &[data-type="h1"]:first-child,
+    &[data-type="h2"]:first-child {
+      margin-top: 0;
+    }
+
+    &[data-type="ul"],
+    &[data-type="ol"],
+    &[data-type="todo"] {
+      padding-left: 26px;
+    }
+
+    &[data-type="ul"]::before {
+      content: "";
+      position: absolute;
+      left: 7.4px;
+      top: 9.4px;
+      width: 5.2px;
+      height: 5.2px;
+      border-radius: 50%;
+      background: var(--fcard-fg);
+    }
+
+    &[data-type="ol"]::before {
+      content: attr(data-number);
+      position: absolute;
+      left: 2px;
+    }
+
+    &[data-type="code"] {
+      margin-top: 8px;
+      padding: 10px;
+      border-radius: 8px;
+      background: var(--fcard-code);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+        "Liberation Mono", monospace;
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    &.is-done {
+      color: var(--fcard-muted);
+      text-decoration: line-through;
+    }
+  }
+
+  &__box {
+    position: absolute;
+    left: 2px;
+    top: 4px;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--fcard-box);
+    border-radius: 4px;
+    cursor: pointer;
+
+    .is-done > & {
+      border-color: var(--fcard-accent);
+      background: var(--fcard-accent);
+
+      &::after {
+        content: "";
+        position: absolute;
+        left: 3.5px;
+        top: 0.5px;
+        width: 4px;
+        height: 8px;
+        border: solid var(--fcard-bg);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+      }
+    }
+  }
+
+  &__hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 7px 18px 9px;
+    border-top: 1px dashed var(--fcard-line);
+    color: var(--fcard-muted);
+    font-size: 12px;
+    line-height: 18px;
+    cursor: default;
+    user-select: none;
+
+    kbd {
+      margin-right: 3px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: var(--fcard-code);
+      color: var(--fcard-fg);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+    }
+  }
+
+  &__close {
+    margin-left: auto;
+  }
+}
+
+// the "Texto" button, next to the toolbar
+.fcard-button {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--border-radius-lg, 0.5rem);
+  background: var(--island-bg-color);
+  box-shadow: var(--shadow-island);
+  color: var(--text-primary-color);
+  font-family: var(--ui-font, Assistant, system-ui, sans-serif);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  &:hover {
+    background: var(--button-hover-bg);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  &--compact {
+    padding: 0;
+    justify-content: center;
+
+    span {
+      display: none;
+    }
+  }
+}
+
+// a PDF or Markdown file being dragged over the note
+.fcard-drop {
+  position: fixed;
+  inset: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px dashed var(--color-primary);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  pointer-events: none;
+
+  &__message {
+    padding: 14px 22px;
+    border-radius: 14px;
+    background: var(--island-bg-color);
+    box-shadow: var(--shadow-island);
+    color: var(--text-primary-color);
+    font-family: var(--ui-font, Assistant, system-ui, sans-serif);
+    font-size: 1.0625rem;
+    text-align: center;
+
+    small {
+      display: block;
+      margin-top: 2px;
+      color: var(--color-gray-50);
+      font-size: 0.8125rem;
+    }
+  }
+}

@@ -35,6 +35,13 @@ describe("notes static server", () => {
     );
   });
 
+  // pdf.js loads its worker as a module: browsers refuse one with another type
+  it("serves .mjs files as JavaScript", async () => {
+    fs.writeFileSync(path.join(buildDir, "worker.mjs"), "export {}");
+    const file = await fetch(`${baseURL}/worker.mjs`);
+    expect(file.headers.get("content-type")).toMatch("text/javascript");
+  });
+
   // a thrown error here would take down the server and, with it, the macOS
   // app's main process
   it("answers malformed paths with 400 and keeps serving", async () => {
