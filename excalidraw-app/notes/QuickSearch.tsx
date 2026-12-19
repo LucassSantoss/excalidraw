@@ -10,6 +10,11 @@ import {
   useState,
 } from "react";
 
+import {
+  describeAttachment,
+  setOpenedAtAttachment,
+  splitByQuery,
+} from "./attachmentSearch";
 import { getDailyNoteTitle, isTodayQuery, toISODate } from "./dailyNotes";
 import {
   describeFolderContent,
@@ -18,9 +23,11 @@ import {
 } from "./folderSearch";
 import {
   calendarIcon,
+  cardIcon,
   chevronRightIcon,
   folderIcon,
   galleryIcon,
+  pdfIcon,
   starIcon,
 } from "./icons";
 import { foldersApi, getFolderPaths, notesApi } from "./notesApi";
@@ -388,6 +395,10 @@ export const QuickSearch = ({
 
   const open = (item: Item | undefined) => {
     if (item?.type === "result") {
+      if (item.result.matchedIn === "attachment" && item.result.attachment) {
+        // opens it at the card or PDF page where it was found
+        setOpenedAtAttachment(item.result.id, item.result.attachment);
+      }
       openNote(item.result);
     } else if (item?.type === "folder" || item?.type === "gallery") {
       openFolder(item.folder);
@@ -416,7 +427,8 @@ export const QuickSearch = ({
 
   const describe = useMemo(
     () => (result: SearchResult) =>
-      result.matchedIn === "content" && result.snippet
+      (result.matchedIn === "content" || result.matchedIn === "attachment") &&
+      result.snippet
         ? result.snippet
         : result.folderId
         ? folderNames.get(result.folderId) ?? ""
@@ -612,6 +624,7 @@ export const QuickSearch = ({
                       <ResultRow
                         result={item.result}
                         detail={describe(item.result)}
+                        query={query}
                       />
                     )}
                   </li>
@@ -667,12 +680,22 @@ const Thumbnail = ({ note }: { note: NoteSummary | null }) => (
   </span>
 );
 
+const Highlighted = ({ text, query }: { text: string; query: string }) => (
+  <span className="quick-search__snippet">
+    {splitByQuery(text, query).map((part, index) =>
+      part.match ? <mark key={index}>{part.text}</mark> : part.text,
+    )}
+  </span>
+);
+
 const ResultRow = ({
   result,
   detail,
+  query,
 }: {
   result: SearchResult;
   detail: string;
+  query: string;
 }) => (
   <>
     <Thumbnail note={result} />
@@ -690,8 +713,27 @@ const ResultRow = ({
         )}
       </span>
       <span className="quick-search__detail">
-        {result.matchedIn !== "content" && folderIcon}
-        {detail}
+        {result.matchedIn === "attachment" && result.attachment ? (
+          <>
+            <span
+              className={clsx(
+                "quick-search__source",
+                `quick-search__source--${result.attachment.kind}`,
+              )}
+            >
+              {result.attachment.kind === "pdf" ? pdfIcon : cardIcon}
+              {describeAttachment(result.attachment)}
+            </span>
+            {result.snippet && <Highlighted text={detail} query={query} />}
+          </>
+        ) : result.matchedIn === "content" && result.snippet ? (
+          <Highlighted text={detail} query={query} />
+        ) : (
+          <>
+            {folderIcon}
+            {detail}
+          </>
+        )}
       </span>
     </span>
   </>

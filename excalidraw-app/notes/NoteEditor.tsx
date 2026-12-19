@@ -28,6 +28,7 @@ import { useAppLangCode } from "../app-language/language-state";
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
 import { takeOpenedFromBacklinks } from "./backlinks";
+import { SearchFocus } from "./SearchFocus";
 import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
 import { NoteAttachments } from "./NoteAttachments";
@@ -108,6 +109,12 @@ const createThumbnailOrSkip = (snapshot: SceneSnapshot) =>
     return undefined;
   });
 
+/** the ids of the files (images) the elements use */
+const getUsedFileIds = (elements: readonly ExcalidrawElement[]): string[] =>
+  elements.flatMap((element) =>
+    "fileId" in element && element.fileId ? [element.fileId] : [],
+  );
+
 /**
  * Keeps a note in sync with the server: debounces scene changes, sends only
  * images the server doesn't have yet, and serializes saves (scene and title)
@@ -160,8 +167,11 @@ const useNoteSaver = (noteId: string) => {
       setStatus("saving");
 
       const newFiles: BinaryFiles = {};
+      const usedFileIds = new Set<string>(
+        snapshot ? getUsedFileIds(snapshot.elements) : [],
+      );
       for (const [id, file] of Object.entries(snapshot?.files ?? {})) {
-        if (!state.savedFileIds.has(id)) {
+        if (usedFileIds.has(id) && !state.savedFileIds.has(id)) {
           newFiles[id] = file;
         }
       }
@@ -188,13 +198,8 @@ const useNoteSaver = (noteId: string) => {
         if (snapshot) {
           // the server keeps only the files the elements use: one used
           // again later (e.g. by undo) has to be sent again
-          const usedFileIds = new Set(
-            snapshot.elements.map((element) =>
-              "fileId" in element ? element.fileId : null,
-            ),
-          );
           for (const id of state.savedFileIds) {
-            if (!usedFileIds.has(id as any)) {
+            if (!usedFileIds.has(id)) {
               state.savedFileIds.delete(id);
             }
           }
@@ -245,8 +250,11 @@ const useNoteSaver = (noteId: string) => {
     ) => {
       const state = stateRef.current;
       const sceneVersion = hashElementsVersion(elements);
-      const hasNewFiles = Object.keys(files).some(
-        (id) => !state.savedFileIds.has(id),
+      // only the files the elements use count: the editor keeps the ones
+      // no longer used (e.g. older drawings of an edited card), which the
+      // server doesn't keep, and they'd be sent again with every change
+      const hasNewFiles = getUsedFileIds(elements).some(
+        (id) => files[id] && !state.savedFileIds.has(id),
       );
 
       if (state.sceneVersion === null) {
@@ -870,6 +878,7 @@ export const NoteEditor = ({
         containerRef={containerRef}
         theme={editorTheme}
       />
+      <SearchFocus api={excalidrawAPI} noteId={noteId} loaded={initialData} />
       <NoteLinkHoverTooltip hover={linkHover} theme={editorTheme} />
       <NoteLinkSuggestions
         api={excalidrawAPI}
