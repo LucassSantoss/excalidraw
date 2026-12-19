@@ -205,3 +205,39 @@ export const chevronDownIcon = createIcon(
   <path d="M6 9l6 6l6 -6" />,
   tablerIconProps,
 );
+
+// "chart-dots-3": the map of the notes
+export const notesMapIcon = createIcon(
+  <g>
+    <path d="M3 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+    <path d="M14 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+    <path d="M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+    <path d="M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+    <path d="M9 17l5 -1.5" />
+    <path d="M6.5 8.5l7.81 5.37" />
+    <path d="M7 7l8 -1" />
+  </g>,
+  tablerIconProps,
+);
+
+export const plusIcon = createIcon(
+  <g>
+    <path d="M12 5l0 14" />
+    <path d="M5 12l14 0" />
+  </g>,
+  tablerIconProps,
+);
+
+export const minusIcon = createIcon(<path d="M5 12l14 0" />, tablerIconProps);
+
+// "focus-centered": fits the map in view
+export const fitViewIcon = createIcon(
+  <g>
+    <path d="M4 8v-2a2 2 0 0 1 2 -2h2" />
+    <path d="M4 16v2a2 2 0 0 0 2 2h2" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+    <path d="M16 20h2a2 2 0 0 0 2 -2v-2" />
+    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  </g>,
+  tablerIconProps,
+);

@@ -41,6 +41,7 @@ Não há autenticação: por padrão o servidor só aceita conexões da própria
 | PUT | `/api/notes/:id` | `{ title?, folderId?, isFavorite?, elements?, appState?, files?, thumbnail?, baseUpdatedAt? }` | resumo atualizado; 409 se a nota mudou desde `baseUpdatedAt` |
 | DELETE | `/api/notes/:id` |  | 204 |
 | POST | `/api/notes/:id/duplicate` |  | 201, resumo da cópia |
+| GET | `/api/notes/graph` |  | `{ notes, links }`: o mapa das notas, todos os resumos (com `dailyDate`) e as ligações por `@` |
 | GET | `/api/notes/:id/backlinks` |  | resumos das notas que citam esta com `@`, com `dailyDate`, `mentions`, `snippet` e `ambiguous` |
 | GET | `/api/notes/:id/thumbnail` |  | PNG, ou 404 se não houver |
 | PUT | `/api/notes/:id/thumbnail` | `{ thumbnail, baseUpdatedAt? }` | resumo; grava só a miniatura, sem alterar `updatedAt` |
@@ -50,6 +51,8 @@ Os resumos trazem `isFavorite` (marcada com a estrela na galeria), `hasThumbnail
 A busca procura cada palavra de `q` no título e nos textos do desenho (textos e nomes de frames, sem os apagados), sem diferenciar maiúsculas nem acentos. Os títulos que contêm `q` vêm primeiro, depois os que contêm todas as palavras, depois as notas encontradas pelo conteúdo, e dentro de cada grupo as mais recentes.
 
 `/backlinks` lista as notas que citam a nota com `@Título` (ou `@titulo-em-slug`, ou um link escolhido nas sugestões do `@`), seguindo as mesmas regras do editor (`domain/noteMentions.mts`). A própria nota e os textos apagados ficam de fora. Vêm primeiro as notas diárias, do dia mais novo para o mais antigo, depois as outras, das editadas mais recentemente. Cada uma traz `mentions` (quantas vezes cita), `snippet` (`{ before, mention, after }`, o texto em volta da primeira citação, numa linha só) e `ambiguous` (a citação foi digitada com um título que outras notas também têm, então pode ser de qualquer uma delas). Responde 404 se a nota não existe.
+
+`/graph` é o que o **Mapa das notas** desenha. `notes` traz todas as notas, das editadas mais recentemente para as mais antigas, com `dailyDate`. `links` traz uma ligação por par de notas e direção: `{ source, target, mentions, ambiguous }`, onde `source` é a nota que tem o `@` e `target` a nota citada, com as mesmas regras do `/backlinks`. Uma citação digitada com um título que várias notas têm liga a nota a todas elas, com `ambiguous: true`. Uma nota citando a si mesma não conta.
 
 No `PUT`:
 

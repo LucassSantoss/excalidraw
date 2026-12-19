@@ -54,6 +54,22 @@ export type Backlink = NoteSummary & {
   ambiguous: boolean;
 };
 
+/** the map of the notes (`GET /api/notes/graph`) */
+export type NoteGraph = {
+  notes: (NoteSummary & {
+    /** YYYY-MM-DD of daily notes */
+    dailyDate: string | null;
+  })[];
+  /** `source` mentions `target` with `@`, `mentions` times; `ambiguous`:
+   * typed with a title other notes have too */
+  links: {
+    source: string;
+    target: string;
+    mentions: number;
+    ambiguous: boolean;
+  }[];
+};
+
 export type Folder = {
   id: string;
   name: string;
@@ -185,6 +201,7 @@ export const notesApi = {
     ),
   get: (id: string) => request<Note>(`/notes/${id}`),
   /** the notes that mention it with `@`: daily notes first, newest first */
+  graph: (init?: RequestInit) => request<NoteGraph>("/notes/graph", init),
   backlinks: (id: string, init?: RequestInit) =>
     request<Backlink[]>(`/notes/${id}/backlinks`, init),
   create: (title = "", folderId: string | null = null) =>

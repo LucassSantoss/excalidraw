@@ -27,6 +27,7 @@ import {
   chevronRightIcon,
   folderIcon,
   folderPlusIcon,
+  notesMapIcon,
   settingsIcon,
   starIcon,
   templateIcon,
@@ -48,6 +49,7 @@ import {
 } from "./noteTemplates";
 import { usePromptDialog } from "./PromptDialog";
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
+import { NotesMap } from "./NotesMap";
 import { SettingsDialog } from "./SettingsDialog";
 import { renderThumbnail } from "./thumbnail";
 
@@ -615,6 +617,7 @@ export const NotesGallery = ({
   const [lastToggledId, setLastToggledId] = useState<string | null>(null);
   const { prompt, confirm, dialog } = usePromptDialog();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isMapOpen, setIsMapOpen] = useState(false);
   // the header gets a hairline once the notes scroll under it
   const [isScrolled, setIsScrolled] = useState(false);
 
@@ -1729,6 +1732,15 @@ export const NotesGallery = ({
         <button
           type="button"
           className="notes-gallery__tool"
+          onClick={() => setIsMapOpen(true)}
+          title="Mapa das notas: como as notas se ligam pelos @"
+          aria-label="Mapa das notas"
+        >
+          {notesMapIcon}
+        </button>
+        <button
+          type="button"
+          className="notes-gallery__tool"
           onClick={openDailyNote}
           title='Nota de hoje: abre a nota de hoje na pasta "Notas Diárias", criando-a se ainda não existir'
           aria-label="Nota de hoje"
@@ -1990,6 +2002,13 @@ export const NotesGallery = ({
       )}
 
       {dialog}
+      {isMapOpen && (
+        <NotesMap
+          theme={editorTheme}
+          onOpenNote={onOpenNote}
+          onClose={() => setIsMapOpen(false)}
+        />
+      )}
       {isSettingsOpen && (
         <SettingsDialog
           templates={templates}

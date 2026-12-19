@@ -1848,3 +1848,97 @@ describe("notes API: notes that mention a note", () => {
     expect((await backlinks(graph.id)).map((r) => r.title)).toEqual(["Antiga"]);
   });
 });
+
+describe("notes API: map of the notes", () => {
+  const text = (id: string, value: string, extra = {}) => ({
+    id,
+    type: "text",
+    text: value,
+    originalText: value,
+    ...extra,
+  });
+
+  const draw = async (noteId: string, elements: unknown[]) => {
+    await request("PUT", `/api/notes/${noteId}`, { elements });
+    await tick();
+  };
+
+  type Graph = {
+    notes: { id: string; title: string; dailyDate: string | null }[];
+    links: {
+      source: string;
+      target: string;
+      mentions: number;
+      ambiguous: boolean;
+    }[];
+  };
+  const graph = async () =>
+    (await request("GET", "/api/notes/graph")).body as Graph;
+
+  const sortLinks = (links: Graph["links"]) =>
+    [...links].sort((a, b) =>
+      `${a.source}${a.target}`.localeCompare(`${b.source}${b.target}`),
+    );
+
+  it("lists every note and one link per pair and direction", async () => {
+    const map = await createNote({ title: "Mapa" });
+    const ideas = await createNote({ title: "Ideias de app" });
+    const alone = await createNote({ title: "Sozinha" });
+    const today = (
+      await request("POST", "/api/notes/daily", { date: "2026-12-19" })
+    ).body;
+    await draw(today.id, [
+      text("a", "Hoje: @Mapa e @ideias-de-app."),
+      text("b", "De novo o @mapa"),
+    ]);
+    await draw(map.id, [
+      text("a", "volta para @Ideias de app e eu mesmo @Mapa"),
+      text("b", "@Ideias", { isDeleted: true }),
+    ]);
+
+    const result = await graph();
+    expect(result.notes.map((note) => note.id).sort()).toEqual(
+      [map.id, ideas.id, alone.id, today.id].sort(),
+    );
+    expect(result.notes.find((note) => note.id === today.id)).toMatchObject({
+      dailyDate: "2026-12-19",
+      isDaily: true,
+    });
+    expect(sortLinks(result.links)).toEqual(
+      sortLinks([
+        { source: today.id, target: map.id, mentions: 2, ambiguous: false },
+        { source: today.id, target: ideas.id, mentions: 1, ambiguous: false },
+        { source: map.id, target: ideas.id, mentions: 1, ambiguous: false },
+      ]),
+    );
+  });
+
+  it("links a typed title shared by several notes to each of them", async () => {
+    const first = await createNote({ title: "Ideias" });
+    const second = await createNote({ title: "Ideias" });
+    const note = await createNote({ title: "Nota" });
+    await draw(note.id, [text("a", "@Ideias")]);
+    expect(sortLinks((await graph()).links)).toEqual(
+      sortLinks([
+        { source: note.id, target: first.id, mentions: 1, ambiguous: true },
+        { source: note.id, target: second.id, mentions: 1, ambiguous: true },
+      ]),
+    );
+
+    // picked from the suggestions: only that one
+    await draw(note.id, [
+      text("a", "@Ideias", {
+        customData: { noteLinks: [{ label: "Ideias", noteId: second.id }] },
+      }),
+    ]);
+    expect((await graph()).links).toEqual([
+      { source: note.id, target: second.id, mentions: 1, ambiguous: false },
+    ]);
+
+    // deleted: no link left to it
+    await request("DELETE", `/api/notes/${second.id}`);
+    expect((await graph()).links).toEqual([
+      { source: note.id, target: first.id, mentions: 1, ambiguous: false },
+    ]);
+  });
+});
