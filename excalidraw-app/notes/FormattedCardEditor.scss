@@ -96,6 +96,12 @@
       pointer-events: none;
     }
 
+    // the hint of a plain line ("Escreva aqui, ou comece com # * 1. []")
+    // shows only while the card is empty, not on every empty line after Enter
+    &[data-type="p"].is-empty:not(:only-child)::after {
+      content: none;
+    }
+
     &[data-type="h1"] {
       margin-top: 8px;
       font-size: 24px;

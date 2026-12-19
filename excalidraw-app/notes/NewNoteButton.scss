@@ -172,7 +172,10 @@
   }
 }
 
-.notes-gallery--dark .notes-new-note__arrow {
+// as specific as the light colors above, which a plain
+// `.notes-gallery--dark .notes-new-note__arrow` lost to (a white arrow on the
+// light purple of the dark theme); the same dark text as "+ Nova nota"
+.notes-gallery--dark .notes-new-note .notes-new-note__arrow {
   border-left-color: rgba(0, 0, 0, 0.18);
   color: #121212;
 }
