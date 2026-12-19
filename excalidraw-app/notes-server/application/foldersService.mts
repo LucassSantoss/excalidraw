@@ -6,6 +6,8 @@ import {
   assertFolderAcceptsFolders,
   assertFolderCanMoveInto,
   parseFolderName,
+  TEMPLATES_FOLDER_KIND,
+  TEMPLATES_FOLDER_NAME,
 } from "../domain/folders.mts";
 
 import type { FoldersRepository, RunInTransaction } from "./ports.mts";
@@ -52,10 +54,18 @@ export const createFoldersService = ({
     return find(id);
   };
 
+  /** the app-managed folder of `kind`, created (as `name`) if needed */
+  const getOrCreateByKind = (kind: string, name: string) =>
+    find(folders.findIdByKind(kind) ?? create(name, kind).id);
+
   return {
     list: () => folders.list(),
     find,
     create,
+    getOrCreateByKind,
+    /** "Modelos": the notes new ones can start from */
+    getOrCreateTemplates: () =>
+      getOrCreateByKind(TEMPLATES_FOLDER_KIND, TEMPLATES_FOLDER_NAME),
     createFromInput: (name: unknown, parentId?: unknown) =>
       create(parseFolderName(name), null, parseParentId(parentId)),
     /** throws unless the folder can be renamed, moved or deleted */

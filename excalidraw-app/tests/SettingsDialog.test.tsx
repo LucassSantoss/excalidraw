@@ -11,6 +11,10 @@ import {
   isRecordingShortcut,
   resetSearchShortcutCache,
 } from "../notes/searchShortcut";
+import {
+  getDailyTemplateId,
+  resetDailyTemplateSetting,
+} from "../notes/noteTemplates";
 import { SettingsDialog } from "../notes/SettingsDialog";
 import { resetAppThemeCache, useHandleAppTheme } from "../useHandleAppTheme";
 
@@ -39,6 +43,7 @@ beforeEach(() => {
   resetSearchShortcutCache();
   resetNavigationShortcutCache();
   resetAppThemeCache();
+  resetDailyTemplateSetting();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -473,5 +478,46 @@ describe("SettingsDialog: the theme", () => {
     });
 
     expect(screen.getByTestId("theme")).toHaveTextContent("dark");
+  });
+});
+
+describe("SettingsDialog: the daily note's template", () => {
+  const template = (id: string, title: string) => ({
+    id,
+    title,
+    folderId: "t",
+    isDaily: false,
+    isFavorite: false,
+    createdAt: 0,
+    updatedAt: 0,
+    hasThumbnail: false,
+    needsThumbnail: false,
+    thumbnailVersion: 0,
+  });
+
+  it("chooses the template the daily notes start from", () => {
+    render(
+      <SettingsDialog
+        templates={[template("a", "Reunião"), template("b", "Diário")]}
+        onClose={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
+    const select = screen.getByRole("combobox", { name: /Modelo/ });
+    expect(select).toHaveValue("");
+
+    fireEvent.change(select, { target: { value: "b" } });
+    expect(getDailyTemplateId()).toBe("b");
+    expect(select).toHaveValue("b");
+
+    fireEvent.change(select, { target: { value: "" } });
+    expect(getDailyTemplateId()).toBe(null);
+  });
+
+  it("shows a deleted template as none, and how to make one", () => {
+    localStorage.setItem("excalidraw-notes-daily-template", '"gone"');
+    render(<SettingsDialog onClose={vi.fn()} onImported={vi.fn()} />);
+    expect(screen.getByRole("combobox", { name: /Modelo/ })).toHaveValue("");
+    expect(screen.getByText(/Você ainda não tem modelos/)).toBeInTheDocument();
   });
 });

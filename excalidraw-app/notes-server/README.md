@@ -67,11 +67,14 @@ No `PUT`:
 | --- | --- | --- |
 | GET, POST | `/api/folders` | POST: `{ name, parentId? }` (`parentId` cria a pasta dentro de outra) |
 | PUT, DELETE | `/api/folders/:id` | PUT: `{ name?, parentId? }` (`parentId` move a pasta; `null` leva para a raiz) |
+| POST | `/api/folders/templates` | devolve a pasta **Modelos** (`kind: "templates"`), criando-a se ainda não existir |
 | GET, PUT | `/api/library` | PUT: `{ libraryItems: [...] }` |
 | GET | `/api/color-defaults` |  |
 | PUT | `/api/color-defaults/:slot` | `{ defaults: (string \| null)[] }` |
 
 Pastas podem ficar dentro de pastas (`parentId`, `null` na raiz). Uma pasta não pode ir para dentro dela mesma nem de uma pasta que está dentro dela (400). A pasta de notas diárias (`kind: "daily"`) fica na raiz, só aceita notas diárias, não guarda pastas (403) e não pode ser renomeada, movida nem apagada. Ela continua no banco quando fica vazia; só a galeria deixa de mostrá-la. Apagar uma pasta não apaga nada do que está dentro: as notas e as pastas dela sobem um nível, para a pasta de cima (ou para a raiz).
+
+A pasta **Modelos** (`kind: "templates"`) guarda os modelos de nota: notas comuns que a galeria oferece no botão **Nova nota ▾** e que o editor cria em **Salvar como modelo**. Como a de notas diárias, fica na raiz, não guarda pastas e não pode ser renomeada, movida nem apagada; notas diárias não entram nela (403). Criar uma nota a partir de um modelo acontece no app: ele copia a cena do modelo para uma nota nova, trocando `{data}` nos textos pela data do dia.
 
 A pasta **Favoritas** não existe no banco nem em `/api/folders`: a galeria lista nela as notas com `isFavorite` de todas as pastas, e a mostra só enquanto houver alguma.
 

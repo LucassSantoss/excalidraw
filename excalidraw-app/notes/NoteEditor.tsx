@@ -32,7 +32,7 @@ import { SearchFocus } from "./SearchFocus";
 import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
 import { NoteAttachments } from "./NoteAttachments";
-import { homeIcon } from "./icons";
+import { homeIcon, templateIcon } from "./icons";
 import {
   IndexedDBLibraryMigrationAdapter,
   SQLiteLibraryAdapter,
@@ -47,7 +47,14 @@ import {
   getNavigationShortcut,
 } from "./navigationShortcuts";
 import { noteLinkStore } from "./noteLinks";
-import { colorDefaultsApi, isConflictError, notesApi } from "./notesApi";
+import {
+  colorDefaultsApi,
+  foldersApi,
+  isConflictError,
+  notesApi,
+} from "./notesApi";
+import { TEMPLATE_DATE_PLACEHOLDER } from "./noteTemplates";
+import { usePromptDialog } from "./PromptDialog";
 
 import { formatShortcut, useSearchShortcut } from "./searchShortcut";
 import { openInBrowser, toWebUrl } from "./textUrls";
@@ -458,6 +465,7 @@ export const NoteEditor = ({
   const [title, setTitle] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const saver = useNoteSaver(noteId);
+  const { prompt, dialog } = usePromptDialog();
   const colorDefaults = useColorTopPicksDefaults();
   const searchShortcut = useSearchShortcut();
 
@@ -567,6 +575,54 @@ export const NoteEditor = ({
     }
     return copy;
   }, [getLatestScene, excalidrawAPI]);
+
+  /**
+   * a copy of the drawing as it is now (saved or not) becomes a template, in
+   * "Modelos"; the note stays as it is
+   */
+  const saveAsTemplate = async () => {
+    const name = await prompt({
+      title: "Salvar como modelo",
+      confirmLabel: "Salvar modelo",
+      defaultValue: titleRef.current,
+      placeholder: "Nome do modelo",
+      hint: (
+        <>
+          Uma cópia desta nota vai para a pasta Modelos, e a nota continua como
+          está. Escreva <code>{TEMPLATE_DATE_PLACEHOLDER}</code> em um texto
+          para ele virar a data do dia na nota nova.
+        </>
+      ),
+    });
+    if (name === null || !excalidrawAPI) {
+      return;
+    }
+    const scene: SceneSnapshot = {
+      elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
+      appState: excalidrawAPI.getAppState(),
+      files: excalidrawAPI.getFiles(),
+    };
+    try {
+      const folder = await foldersApi.templates();
+      const template = await notesApi.create(name, folder.id);
+      await notesApi.update(template.id, {
+        elements: scene.elements.filter((element) => !element.isDeleted),
+        appState: clearAppStateForLocalStorage(scene.appState),
+        files: scene.files,
+        thumbnail: await createThumbnailOrSkip(scene),
+      });
+      excalidrawAPI.setToast({
+        message: `"${name}" foi salvo em Modelos`,
+        duration: 3000,
+      });
+    } catch (error) {
+      console.error("Failed to save the note as a template", error);
+      excalidrawAPI.setToast({
+        message: "Não foi possível salvar o modelo",
+        duration: 4000,
+      });
+    }
+  };
 
   const resolveConflict = async (
     resolution: "reload" | "overwrite" | "copy",
@@ -848,6 +904,9 @@ export const NoteEditor = ({
           <MainMenu.Item icon={homeIcon} onSelect={close}>
             Voltar para a galeria
           </MainMenu.Item>
+          <MainMenu.Item icon={templateIcon} onSelect={saveAsTemplate}>
+            Salvar como modelo…
+          </MainMenu.Item>
           <MainMenu.Separator />
           <MainMenu.DefaultItems.LoadScene />
           <MainMenu.DefaultItems.Export />
@@ -880,6 +939,13 @@ export const NoteEditor = ({
       />
       <SearchFocus api={excalidrawAPI} noteId={noteId} loaded={initialData} />
       <NoteLinkHoverTooltip hover={linkHover} theme={editorTheme} />
+      <div
+        className={clsx("notes-dialog-theme", {
+          "notes-dialog-theme--dark": editorTheme === "dark",
+        })}
+      >
+        {dialog}
+      </div>
       <NoteLinkSuggestions
         api={excalidrawAPI}
         containerRef={containerRef}

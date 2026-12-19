@@ -474,6 +474,69 @@ describe("notes API: daily notes", () => {
   });
 });
 
+describe("notes API: templates", () => {
+  it("creates the templates folder once, as an app-managed folder", async () => {
+    const first = await request("POST", "/api/folders/templates");
+    expect(first).toMatchObject({
+      status: 200,
+      body: { name: "Modelos", kind: "templates", parentId: null },
+    });
+    const again = await request("POST", "/api/folders/templates");
+    expect(again.body.id).toBe(first.body.id);
+    expect(
+      (await request("GET", "/api/folders")).body.filter(
+        (folder: { kind: string | null }) => folder.kind === "templates",
+      ),
+    ).toHaveLength(1);
+
+    // like the daily notes folder: no renaming, deleting or subfolders
+    expect(
+      await request("PUT", `/api/folders/${first.body.id}`, { name: "X" }),
+    ).toMatchObject({ status: 403 });
+    expect(
+      await request("DELETE", `/api/folders/${first.body.id}`),
+    ).toMatchObject({ status: 403 });
+    expect(
+      await request("POST", "/api/folders", {
+        name: "Sub",
+        parentId: first.body.id,
+      }),
+    ).toMatchObject({ status: 403 });
+  });
+
+  it("holds notes, but not daily notes", async () => {
+    const templates = (await request("POST", "/api/folders/templates")).body;
+    const created = await request("POST", "/api/notes", {
+      title: "Reunião",
+      folderId: templates.id,
+    });
+    expect(created).toMatchObject({
+      status: 201,
+      body: { folderId: templates.id },
+    });
+    const note = await createNote();
+    expect(
+      (
+        await request("PUT", `/api/notes/${note.id}`, {
+          folderId: templates.id,
+        })
+      ).body.folderId,
+    ).toBe(templates.id);
+
+    const daily = (
+      await request("POST", "/api/notes/daily", { date: "2026-03-04" })
+    ).body;
+    expect(
+      await request("PUT", `/api/notes/${daily.id}`, {
+        folderId: templates.id,
+      }),
+    ).toMatchObject({
+      status: 403,
+      body: { error: "daily notes can't be templates" },
+    });
+  });
+});
+
 describe("notes API: deleting several notes", () => {
   it("deletes all the given notes", async () => {
     const a = await createNote({ title: "A" });

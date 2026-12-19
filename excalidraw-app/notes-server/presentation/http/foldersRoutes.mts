@@ -8,10 +8,14 @@ import {
 import type { RouteRequest } from "./http.mts";
 import type { FoldersService } from "../../application/foldersService.mts";
 
-/** `/api/folders`, `/api/folders/:id` */
+/** `/api/folders`, `/api/folders/templates`, `/api/folders/:id` */
 export const createFoldersRoutes =
   (folders: FoldersService) =>
   async ({ req, res, method, id }: RouteRequest) => {
+    if (id === "templates" && method === "POST") {
+      // "Modelos", created the first time it's needed
+      return sendJSON(res, 200, folders.getOrCreateTemplates());
+    }
     if (!id) {
       if (method === "GET") {
         return sendJSON(res, 200, folders.list());

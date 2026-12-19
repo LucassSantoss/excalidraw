@@ -188,3 +188,20 @@ export const cardIcon = createIcon(
   </g>,
   tablerIconProps,
 );
+
+// a template: a header bar over a block and lines
+export const templateIcon = createIcon(
+  <g>
+    <path d="M5 4h14a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1z" />
+    <path d="M5 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1z" />
+    <path d="M14 12l6 0" />
+    <path d="M14 16l6 0" />
+    <path d="M14 20l6 0" />
+  </g>,
+  tablerIconProps,
+);
+
+export const chevronDownIcon = createIcon(
+  <path d="M6 9l6 6l6 -6" />,
+  tablerIconProps,
+);
