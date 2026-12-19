@@ -1,6 +1,6 @@
 /**
  * HTTP server for the notes app: serves a production build of the web app
- * plus the SQLite-backed API. Shared by `server.mts` (`yarn start:notes`) and
+ * plus the SQLite-backed API. Shared by `server.mts` (`pnpm start:notes`) and
  * the macOS app (`desktop/`).
  */
 

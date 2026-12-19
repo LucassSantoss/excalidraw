@@ -9,8 +9,8 @@ Nunca escreva direto no `notes.db`: o servidor mantém o banco aberto em modo WA
 | Modo | Endereço | Banco padrão |
 | --- | --- | --- |
 | App de desktop | `http://127.0.0.1:43117` | `notes.db` na pasta de dados do app: `~/Library/Application Support/Excalidraw Notes/` (macOS), `%APPDATA%\Excalidraw Notes\` (Windows), `~/.config/Excalidraw Notes/` (Linux) |
-| `yarn start:notes` | `http://localhost:5001` (`PORT`, `HOST`) | `data/notes.db` |
-| `yarn start` (Vite) | `http://localhost:3001` (`VITE_APP_PORT`) | `data/notes.db` |
+| `pnpm start:notes` | `http://localhost:5001` (`PORT`, `HOST`) | `data/notes.db` |
+| `pnpm start` (Vite) | `http://localhost:3001` (`VITE_APP_PORT`) | `data/notes.db` |
 
 `NOTES_DB_PATH` troca o arquivo do banco em todos os modos.
 
@@ -96,7 +96,7 @@ A galeria usa essas rotas no botão de engrenagem (**Configurações → Backup 
 notes-server/
 ├── notesApi.mts        monta as camadas: banco → repositórios → serviços → HTTP
 ├── createServer.mts    servidor completo: arquivos do app + API
-├── server.mts          `yarn start:notes`
+├── server.mts          `pnpm start:notes`
 ├── domain/             tipos e regras, sem HTTP nem SQL
 ├── application/        casos de uso (serviços) e as interfaces dos repositórios (`ports.mts`)
 ├── infrastructure/

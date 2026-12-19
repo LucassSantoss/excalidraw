@@ -25,7 +25,7 @@ type Middleware = (
 export const assertBuildExists = (buildDir: string) => {
   if (!fs.existsSync(path.join(buildDir, "index.html"))) {
     throw new Error(
-      `Build not found in ${buildDir}. Run \`yarn build:app:docker\` first.`,
+      `Build not found in ${buildDir}. Run \`pnpm build:app:docker\` first.`,
     );
   }
 };

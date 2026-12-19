@@ -1,0 +1,14 @@
+# The desktop app has its own dependencies, apart from the rest of the
+# repository: this file makes desktop/ a pnpm workspace of its own.
+
+saveExact: true
+
+# don't install package versions published less than 7 days ago (in minutes),
+# as in the repository root
+minimumReleaseAge: 10080
+
+# dependencies allowed to run install scripts (pnpm blocks them by default).
+# Electron itself downloads its binary on first use, so it needs none.
+allowBuilds:
+  esbuild: true
+  electron-winstaller: true
