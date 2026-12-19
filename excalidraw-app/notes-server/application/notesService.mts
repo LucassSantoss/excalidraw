@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { findBacklinks } from "../domain/backlinks.mts";
+import { buildNoteGraph } from "../domain/noteGraph.mts";
 import { InvalidInputError, NotFoundError } from "../domain/errors.mts";
 import {
   assertFolderAcceptsNote,
@@ -232,6 +233,8 @@ export const createNotesService = ({
       find(id);
       return findBacklinks(id, notes.listMentionSources());
     },
+    /** every note and the notes each mentions with `@` (see `buildNoteGraph`) */
+    graph: () => buildNoteGraph(notes.listMentionSources()),
     saveThumbnail,
     load: (id: string) => {
       const note = notes.findWithScene(id);

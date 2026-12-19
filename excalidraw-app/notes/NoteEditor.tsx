@@ -32,7 +32,8 @@ import { SearchFocus } from "./SearchFocus";
 import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
 import { NoteAttachments } from "./NoteAttachments";
-import { homeIcon, templateIcon } from "./icons";
+import { NotesMap } from "./NotesMap";
+import { homeIcon, notesMapIcon, templateIcon } from "./icons";
 import {
   IndexedDBLibraryMigrationAdapter,
   SQLiteLibraryAdapter,
@@ -468,6 +469,7 @@ export const NoteEditor = ({
   const { prompt, dialog } = usePromptDialog();
   const colorDefaults = useColorTopPicksDefaults();
   const searchShortcut = useSearchShortcut();
+  const [isMapOpen, setIsMapOpen] = useState(false);
 
   useHandleLibrary({
     excalidrawAPI,
@@ -879,15 +881,26 @@ export const NoteEditor = ({
             <div className="note-editor__group">
               <HistoryButtons className="note-editor__button" />
             </div>
-            <button
-              type="button"
-              className="note-editor__button note-editor__button--alone"
-              onClick={() => onOpenSearch()}
-              title={`Buscar notas (${formatShortcut(searchShortcut)})`}
-              aria-label="Buscar notas"
-            >
-              {searchIcon}
-            </button>
+            <div className="note-editor__group">
+              <button
+                type="button"
+                className="note-editor__button"
+                onClick={() => onOpenSearch()}
+                title={`Buscar notas (${formatShortcut(searchShortcut)})`}
+                aria-label="Buscar notas"
+              >
+                {searchIcon}
+              </button>
+              <button
+                type="button"
+                className="note-editor__button"
+                onClick={() => setIsMapOpen(true)}
+                title="Mapa das notas: esta nota e as que se ligam a ela pelos @"
+                aria-label="Mapa das notas"
+              >
+                {notesMapIcon}
+              </button>
+            </div>
             <button
               type="button"
               className="note-editor__button note-editor__button--alone"
@@ -906,6 +919,12 @@ export const NoteEditor = ({
           </MainMenu.Item>
           <MainMenu.Item icon={templateIcon} onSelect={saveAsTemplate}>
             Salvar como modelo…
+          </MainMenu.Item>
+          <MainMenu.Item
+            icon={notesMapIcon}
+            onSelect={() => setIsMapOpen(true)}
+          >
+            Mapa das notas
           </MainMenu.Item>
           <MainMenu.Separator />
           <MainMenu.DefaultItems.LoadScene />
@@ -952,6 +971,14 @@ export const NoteEditor = ({
         currentNoteId={noteId}
         theme={editorTheme}
       />
+      {isMapOpen && (
+        <NotesMap
+          theme={editorTheme}
+          currentNoteId={noteId}
+          onOpenNote={openLinkedNote}
+          onClose={() => setIsMapOpen(false)}
+        />
+      )}
     </div>
   );
 };

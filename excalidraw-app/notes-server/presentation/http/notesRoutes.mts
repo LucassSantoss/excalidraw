@@ -8,7 +8,7 @@ import {
 import type { RouteRequest } from "./http.mts";
 import type { NotesService } from "../../application/notesService.mts";
 
-/** `/api/notes`, `/api/notes/daily`, `/api/notes/:id[/duplicate|/thumbnail|/backlinks]` */
+/** `/api/notes`, `/api/notes/daily`, `/api/notes/graph`, `/api/notes/:id[/duplicate|/thumbnail|/backlinks]` */
 export const createNotesRoutes =
   (notes: NotesService) =>
   async ({ req, res, method, id, action }: RouteRequest) => {
@@ -19,6 +19,9 @@ export const createNotesRoutes =
         200,
         notes.search(query.get("q"), query.get("folder")),
       );
+    }
+    if (id === "graph" && !action && method === "GET") {
+      return sendJSON(res, 200, notes.graph());
     }
     if (id === "daily" && !action && method === "GET") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;
