@@ -30,6 +30,7 @@ import { useHandleAppTheme } from "../useHandleAppTheme";
 import { takeOpenedFromBacklinks } from "./backlinks";
 import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
+import { NoteAttachments } from "./NoteAttachments";
 import { homeIcon } from "./icons";
 import {
   IndexedDBLibraryMigrationAdapter,
@@ -184,6 +185,20 @@ const useNoteSaver = (noteId: string) => {
           state.thumbnailStale = true;
         }
         Object.keys(newFiles).forEach((id) => state.savedFileIds.add(id));
+        if (snapshot) {
+          // the server keeps only the files the elements use: one used
+          // again later (e.g. by undo) has to be sent again
+          const usedFileIds = new Set(
+            snapshot.elements.map((element) =>
+              "fileId" in element ? element.fileId : null,
+            ),
+          );
+          for (const id of state.savedFileIds) {
+            if (!usedFileIds.has(id as any)) {
+              state.savedFileIds.delete(id);
+            }
+          }
+        }
         setStatus(
           state.pending || state.pendingTitle !== null ? "pending" : "saved",
         );
@@ -850,6 +865,11 @@ export const NoteEditor = ({
           <WelcomeScreen.Hints.HelpHint />
         </WelcomeScreen>
       </Excalidraw>
+      <NoteAttachments
+        api={excalidrawAPI}
+        containerRef={containerRef}
+        theme={editorTheme}
+      />
       <NoteLinkHoverTooltip hover={linkHover} theme={editorTheme} />
       <NoteLinkSuggestions
         api={excalidrawAPI}

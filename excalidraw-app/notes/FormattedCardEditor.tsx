@@ -1,0 +1,434 @@
+import clsx from "clsx";
+import { useEffect, useLayoutEffect, useRef } from "react";
+
+import { applyPrefix, parseMarkdown } from "./formattedCard";
+
+import "./FormattedCardEditor.scss";
+
+import type { CardBlock, CardBlockType, CardData } from "./formattedCard";
+
+const PLACEHOLDERS: Record<CardBlockType, string> = {
+  p: "Escreva aqui, ou comece com # * 1. []",
+  h1: "Título",
+  h2: "Subtítulo",
+  ul: "Item",
+  ol: "Item",
+  todo: "Tarefa",
+  code: "Código",
+};
+
+const LIST_TYPES: CardBlockType[] = ["ul", "ol", "todo"];
+
+/**
+ * Edits the blocks of a formatted text card, one editable line (block) per
+ * paragraph, title or item. A prefix typed at the start of a plain line
+ * turns it into what it asks for: "# " a title, "* " or "- " a list, "1. " a
+ * numbered list, "[] " a checklist item (its box is clicked to check it),
+ * "```" code.
+ */
+const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
+  const isList = (block: HTMLElement) =>
+    LIST_TYPES.includes(block.dataset.type as CardBlockType);
+  const getText = (block: HTMLElement) =>
+    block.dataset.type === "code"
+      ? block.innerText.replace(/\n$/, "")
+      : (block.textContent ?? "").replace(/\u00a0/g, " ");
+
+  const placeCaret = (block: HTMLElement, atStart = false) => {
+    block.focus();
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    range.collapse(atStart);
+    if (atStart && block.firstChild?.nodeType === 1) {
+      range.setStartAfter(block.firstChild);
+      range.collapse(true);
+    }
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  const caretOffset = (block: HTMLElement) => {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || !selection.isCollapsed) {
+      return -1;
+    }
+    const range = selection.getRangeAt(0).cloneRange();
+    const before = document.createRange();
+    before.selectNodeContents(block);
+    before.setEnd(range.endContainer, range.endOffset);
+    return before.toString().length;
+  };
+
+  const renumber = () => {
+    let number = 0;
+    body.querySelectorAll<HTMLElement>(".fcard-editor__block").forEach((b) => {
+      number = b.dataset.type === "ol" ? number + 1 : 0;
+      if (number) {
+        b.dataset.number = `${number}.`;
+      } else {
+        delete b.dataset.number;
+      }
+    });
+  };
+
+  const refresh = (block: HTMLElement) => {
+    block.dataset.placeholder =
+      PLACEHOLDERS[block.dataset.type as CardBlockType];
+    block.classList.toggle("is-empty", !getText(block).length);
+    renumber();
+  };
+
+  const setContent = (
+    block: HTMLElement,
+    type: CardBlockType,
+    text: string,
+    done = false,
+  ) => {
+    block.dataset.type = type;
+    block.classList.toggle("is-done", type === "todo" && done);
+    block.textContent = text;
+    if (type === "todo") {
+      const box = document.createElement("span");
+      box.className = "fcard-editor__box";
+      box.contentEditable = "false";
+      box.setAttribute("role", "checkbox");
+      box.setAttribute("aria-checked", String(done));
+      block.prepend(box);
+    }
+    refresh(block);
+  };
+
+  const createBlock = (block: CardBlock, after?: Element | null) => {
+    const element = document.createElement("div");
+    element.className = "fcard-editor__block";
+    element.contentEditable = "true";
+    element.spellcheck = true;
+    if (after) {
+      after.after(element);
+    } else {
+      body.append(element);
+    }
+    setContent(element, block.type, block.text, block.done);
+    return element;
+  };
+
+  const blockOf = (node: EventTarget | null) =>
+    (node as HTMLElement | null)?.closest?.<HTMLElement>(
+      ".fcard-editor__block",
+    ) ?? null;
+
+  const onInput = (event: Event) => {
+    const block = blockOf(event.target);
+    if (!block) {
+      return;
+    }
+    if (block.dataset.type === "p") {
+      const prefixed = applyPrefix(getText(block));
+      if (prefixed) {
+        setContent(block, prefixed.type, prefixed.text, prefixed.done);
+        placeCaret(block);
+        return;
+      }
+    }
+    refresh(block);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const block = blockOf(event.target);
+    if (!block || event.isComposing) {
+      return;
+    }
+    const text = getText(block);
+    const type = block.dataset.type as CardBlockType;
+    const offset = caretOffset(block);
+
+    if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      if (type === "code" && !event.shiftKey) {
+        // a new line in the code, or out of it on an empty last line
+        if (text.endsWith("\n") || (text === "" && offset === 0)) {
+          setContent(block, "code", text.replace(/\n$/, ""));
+          placeCaret(createBlock({ type: "p", text: "" }, block));
+        } else {
+          document.execCommand("insertText", false, "\n");
+        }
+        return;
+      }
+      if (isList(block) && !text.length) {
+        setContent(block, "p", "");
+        placeCaret(block);
+        return;
+      }
+      // splits the line at the caret
+      const at = offset < 0 ? text.length : offset;
+      const rest = text.slice(at);
+      if (at < text.length) {
+        setContent(
+          block,
+          type,
+          text.slice(0, at),
+          block.classList.contains("is-done"),
+        );
+      }
+      const next = createBlock(
+        { type: isList(block) ? type : "p", text: rest },
+        block,
+      );
+      placeCaret(next, true);
+      return;
+    }
+
+    if (event.key === "Backspace" && offset === 0) {
+      if (type !== "p") {
+        // a formatted line back to plain text
+        event.preventDefault();
+        setContent(block, "p", text);
+        placeCaret(block, true);
+        return;
+      }
+      const previous = block.previousElementSibling as HTMLElement | null;
+      if (previous) {
+        event.preventDefault();
+        const previousText = getText(previous);
+        setContent(
+          previous,
+          previous.dataset.type as CardBlockType,
+          previousText + text,
+          previous.classList.contains("is-done"),
+        );
+        block.remove();
+        renumber();
+        placeCaret(previous);
+        // the caret where the two lines met
+        const range = document.createRange();
+        const node = previous.lastChild;
+        if (node?.nodeType === 3) {
+          range.setStart(node, previousText.length);
+          range.collapse(true);
+          window.getSelection()?.removeAllRanges();
+          window.getSelection()?.addRange(range);
+        }
+      }
+      return;
+    }
+
+    if (event.key === "ArrowUp" && offset === 0) {
+      const previous = block.previousElementSibling as HTMLElement | null;
+      if (previous) {
+        event.preventDefault();
+        placeCaret(previous);
+      }
+    } else if (event.key === "ArrowDown" && offset === text.length) {
+      const next = block.nextElementSibling as HTMLElement | null;
+      if (next) {
+        event.preventDefault();
+        placeCaret(next, true);
+      }
+    }
+  };
+
+  // pasted text is plain text; several lines are read as Markdown
+  const onPaste = (event: ClipboardEvent) => {
+    const block = blockOf(event.target);
+    const text = event.clipboardData?.getData("text/plain");
+    if (!block || text === undefined) {
+      return;
+    }
+    event.preventDefault();
+    if (!text.includes("\n") || block.dataset.type === "code") {
+      document.execCommand("insertText", false, text);
+      return;
+    }
+    let last: HTMLElement = block;
+    const pasted = parseMarkdown(text);
+    if (!getText(block).length && pasted.length) {
+      const [first, ...rest] = pasted;
+      setContent(block, first.type, first.text, first.done);
+      rest.forEach((b) => (last = createBlock(b, last)));
+    } else {
+      pasted.forEach((b) => (last = createBlock(b, last)));
+    }
+    placeCaret(last);
+  };
+
+  const onClick = (event: MouseEvent) => {
+    const box = (event.target as HTMLElement).closest?.(".fcard-editor__box");
+    const block = blockOf(box);
+    if (box && block) {
+      event.preventDefault();
+      const done = !block.classList.contains("is-done");
+      block.classList.toggle("is-done", done);
+      box.setAttribute("aria-checked", String(done));
+    }
+  };
+
+  body.addEventListener("input", onInput);
+  body.addEventListener("keydown", onKeyDown);
+  body.addEventListener("paste", onPaste);
+  body.addEventListener("click", onClick);
+
+  (blocks.length ? blocks : [{ type: "p" as const, text: "" }]).forEach((b) =>
+    createBlock(b),
+  );
+
+  return {
+    focusEnd: () => {
+      const last = body.lastElementChild as HTMLElement | null;
+      if (last) {
+        placeCaret(last);
+      }
+    },
+    getBlocks: (): CardBlock[] => {
+      const result = Array.from(
+        body.querySelectorAll<HTMLElement>(".fcard-editor__block"),
+      ).map((block) => {
+        const type = block.dataset.type as CardBlockType;
+        return {
+          type,
+          text: getText(block),
+          ...(type === "todo" && { done: block.classList.contains("is-done") }),
+        };
+      });
+      // empty lines at the end aren't kept
+      while (
+        result.length &&
+        result[result.length - 1].type === "p" &&
+        !result[result.length - 1].text.trim()
+      ) {
+        result.pop();
+      }
+      return result;
+    },
+    destroy: () => {
+      body.removeEventListener("input", onInput);
+      body.removeEventListener("keydown", onKeyDown);
+      body.removeEventListener("paste", onPaste);
+      body.removeEventListener("click", onClick);
+    },
+  };
+};
+
+export type CardEditorPosition = {
+  /** the card's top left corner on the screen */
+  left: number;
+  top: number;
+  /** canvas zoom × the card's own scale */
+  scale: number;
+  /** the card's height on the canvas, in its own units */
+  minHeight: number;
+};
+
+/**
+ * The editor of a formatted text card, laid over the card on the canvas.
+ * Clicking outside it or Escape closes it (`onDone` with the edited card).
+ */
+export const FormattedCardEditor = ({
+  data,
+  theme,
+  position,
+  onDone,
+}: {
+  data: CardData;
+  theme: "light" | "dark";
+  position: CardEditorPosition;
+  onDone: (data: CardData) => void;
+}) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<ReturnType<typeof createBlocksEditor> | null>(null);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const dataRef = useRef(data);
+
+  useLayoutEffect(() => {
+    const editor = createBlocksEditor(bodyRef.current!, dataRef.current.blocks);
+    editorRef.current = editor;
+    editor.focusEnd();
+    return () => editor.destroy();
+  }, []);
+
+  useEffect(() => {
+    let done = false;
+    const finish = () => {
+      if (done || !editorRef.current) {
+        return;
+      }
+      done = true;
+      onDoneRef.current({
+        ...dataRef.current,
+        blocks: editorRef.current.getBlocks(),
+      });
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        finish();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" ||
+        (event.key === "Enter" && (event.metaKey || event.ctrlKey))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        finish();
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    rootRef.current?.addEventListener("keydown", onKeyDown);
+    const root = rootRef.current;
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      root?.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={rootRef}
+      className={clsx("fcard-editor", `fcard-editor--${theme}`, {
+        "fcard-editor--titled": !!data.title,
+      })}
+      style={{
+        left: position.left,
+        top: position.top,
+        width: data.width,
+        minHeight: position.minHeight,
+        transform: `scale(${position.scale})`,
+      }}
+      // keeps the editor's own keys (letters, Delete...) from the canvas
+      onKeyDown={(event) => event.stopPropagation()}
+      onWheel={(event) => event.stopPropagation()}
+    >
+      {data.title && (
+        <div className="fcard-editor__header">
+          <span className="fcard-editor__title">{data.title}</span>
+          <span className="fcard-editor__badge">Markdown</span>
+        </div>
+      )}
+      <div
+        ref={bodyRef}
+        className="fcard-editor__body"
+        aria-label="Texto formatado"
+      />
+      <div className="fcard-editor__hints" aria-hidden="true">
+        <span>
+          <kbd>#</kbd> título
+        </span>
+        <span>
+          <kbd>*</kbd> lista
+        </span>
+        <span>
+          <kbd>1.</kbd> numerada
+        </span>
+        <span>
+          <kbd>[]</kbd> tarefa
+        </span>
+        <span className="fcard-editor__close">
+          <kbd>Esc</kbd> fechar
+        </span>
+      </div>
+    </div>
+  );
+};

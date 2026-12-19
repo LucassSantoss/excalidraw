@@ -1,0 +1,731 @@
+import {
+  CaptureUpdateAction,
+  convertToExcalidrawElements,
+  newElementWith,
+  sceneCoordsToViewportCoords,
+  viewportCoordsToSceneCoords,
+} from "@excalidraw/excalidraw";
+import { FONT_FAMILY } from "@excalidraw/common";
+import clsx from "clsx";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import type {
+  AppState,
+  BinaryFileData,
+  ExcalidrawImperativeAPI,
+} from "@excalidraw/excalidraw/types";
+import type { ExcalidrawElement } from "@excalidraw/element/types";
+
+import {
+  getDraggedKind,
+  isMarkdownFile,
+  isPdfFile,
+  MAX_PDF_PAGES,
+  newFileId,
+  PAGE_SCALE_ON_CANVAS,
+  renderPdfPages,
+} from "./attachments";
+import {
+  CARD_KEY,
+  DEFAULT_CARD_WIDTH,
+  getCardData,
+  isCardElement,
+  isCardEmpty,
+  layoutCard,
+  parseMarkdown,
+  svgToDataURL,
+} from "./formattedCard";
+import { FormattedCardEditor } from "./FormattedCardEditor";
+
+import type { CardEditorPosition } from "./FormattedCardEditor";
+import type { CardData, CardElement } from "./formattedCard";
+
+/** the key that makes a formatted text card where the mouse is */
+export const FORMATTED_CARD_KEY = "m";
+
+const formattedTextIcon = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="M7 15V9l2 2 2-2v6M14 13l2 2 2-2M16 15V9" />
+  </svg>
+);
+
+const isWritable = (target: EventTarget | null) => {
+  const element = target as HTMLElement | null;
+  return (
+    !!element &&
+    (element.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName))
+  );
+};
+
+/** draws a card's picture: a new file each time, so the canvas shows it */
+const drawCard = (data: CardData) => {
+  const layout = layoutCard(data);
+  const file: BinaryFileData = {
+    id: newFileId(),
+    mimeType: "image/svg+xml",
+    dataURL: svgToDataURL(layout.svg) as BinaryFileData["dataURL"],
+    created: Date.now(),
+  };
+  return { layout, file, data };
+};
+
+/** the card's scale on the canvas (it may have been resized) */
+const cardScale = (element: CardElement) =>
+  element.width / getCardData(element).width || 1;
+
+/** the topmost card at a point of the canvas, and the point in its units */
+const cardAt = (
+  elements: readonly ExcalidrawElement[],
+  x: number,
+  y: number,
+) => {
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const element = elements[i];
+    if (!isCardElement(element) || element.isDeleted) {
+      continue;
+    }
+    // into the card's unrotated frame
+    const cx = element.x + element.width / 2;
+    const cy = element.y + element.height / 2;
+    const cos = Math.cos(-element.angle);
+    const sin = Math.sin(-element.angle);
+    const lx = cos * (x - cx) - sin * (y - cy) + element.width / 2;
+    const ly = sin * (x - cx) + cos * (y - cy) + element.height / 2;
+    if (lx >= 0 && ly >= 0 && lx <= element.width && ly <= element.height) {
+      const scale = cardScale(element);
+      return { element, x: lx / scale, y: ly / scale };
+    }
+  }
+  return null;
+};
+
+/**
+ * PDFs and Markdown files dropped on a note, and formatted text cards: the
+ * "Texto" button next to the toolbar and the M key make one, double click
+ * (or Enter) edits it, and the boxes of its checklist are clicked to check
+ * them. All in the app: to the editor a card is just an image.
+ */
+export const NoteAttachments = ({
+  api,
+  containerRef,
+  theme,
+}: {
+  api: ExcalidrawImperativeAPI | null;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  theme: "light" | "dark";
+}) => {
+  const [editing, setEditing] = useState<{
+    id: string;
+    data: CardData;
+  } | null>(null);
+  const [position, setPosition] = useState<CardEditorPosition | null>(null);
+  /** opens the editor of a card (unselected: no handles around the editor) */
+  const edit = useCallback(
+    (element: CardElement) => {
+      api?.updateScene({
+        appState: { selectedElementIds: {}, selectedGroupIds: {} },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      setEditing({ id: element.id, data: getCardData(element) });
+    },
+    [api],
+  );
+  const [dragKind, setDragKind] = useState<"pdf" | "markdown" | null>(null);
+  const pointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
+
+  const replaceElements = useCallback(
+    (
+      updated: Map<string, ExcalidrawElement>,
+      added: ExcalidrawElement[] = [],
+      captureUpdate: keyof typeof CaptureUpdateAction = "IMMEDIATELY",
+    ) => {
+      if (!api) {
+        return;
+      }
+      api.updateScene({
+        elements: [
+          ...api
+            .getSceneElementsIncludingDeleted()
+            .map((element) => updated.get(element.id) ?? element),
+          ...added,
+        ],
+        captureUpdate: CaptureUpdateAction[captureUpdate],
+      });
+    },
+    [api],
+  );
+
+  /** saves a card's new content (and draws it again) */
+  const updateCard = useCallback(
+    (element: CardElement, data: CardData) => {
+      if (!api) {
+        return;
+      }
+      const { layout, file, data: drawn } = drawCard(data);
+      api.addFiles([file]);
+      replaceElements(
+        new Map([
+          [
+            element.id,
+            newElementWith(element, {
+              fileId: file.id,
+              status: "saved",
+              height: layout.height * cardScale(element),
+              customData: { ...element.customData, [CARD_KEY]: drawn },
+            }),
+          ],
+        ]),
+      );
+    },
+    [api, replaceElements],
+  );
+
+  /** adds a card with its top left corner at a point of the canvas */
+  const addCard = useCallback(
+    (
+      data: CardData,
+      at: { x: number; y: number },
+      { edit }: { edit: boolean },
+    ) => {
+      if (!api) {
+        return null;
+      }
+      const { layout, file, data: drawn } = drawCard(data);
+      api.addFiles([file]);
+      const [element] = convertToExcalidrawElements([
+        {
+          type: "image",
+          x: at.x,
+          y: at.y,
+          width: data.width,
+          height: layout.height,
+          fileId: file.id,
+          status: "saved",
+          customData: { [CARD_KEY]: drawn },
+        },
+      ]);
+      replaceElements(new Map(), [element]);
+      if (edit) {
+        setEditing({ id: element.id, data: drawn });
+      } else {
+        api.updateScene({
+          appState: { selectedElementIds: { [element.id]: true } },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      }
+      return element;
+    },
+    [api, replaceElements],
+  );
+
+  const scenePoint = useCallback(
+    (clientX: number, clientY: number) =>
+      viewportCoordsToSceneCoords({ clientX, clientY }, api!.getAppState()),
+    [api],
+  );
+
+  /** a new empty card where the mouse is (or in the middle of the view) */
+  const createCardHere = useCallback(
+    (fromPointer: boolean) => {
+      if (!api) {
+        return;
+      }
+      const appState = api.getAppState();
+      const pointer = fromPointer ? pointerRef.current : null;
+      const at = pointer
+        ? scenePoint(pointer.clientX, pointer.clientY)
+        : (() => {
+            const center = scenePoint(
+              appState.offsetLeft + appState.width / 2,
+              appState.offsetTop + appState.height / 2,
+            );
+            return {
+              x: center.x - DEFAULT_CARD_WIDTH / 2,
+              y: center.y - 60,
+            };
+          })();
+      api.setActiveTool({ type: "selection" });
+      addCard({ v: 1, blocks: [], width: DEFAULT_CARD_WIDTH }, at, {
+        edit: true,
+      });
+    },
+    [api, addCard, scenePoint],
+  );
+
+  // where the editor goes: over its card, following scrolling and zoom
+  useEffect(() => {
+    if (!api || !editing) {
+      setPosition(null);
+      return;
+    }
+    const update = (
+      elements: readonly ExcalidrawElement[],
+      appState: AppState,
+    ) => {
+      const element = elements.find((e) => e.id === editing.id);
+      if (!isCardElement(element) || element.isDeleted) {
+        setEditing(null);
+        return;
+      }
+      const { x, y } = sceneCoordsToViewportCoords(
+        { sceneX: element.x, sceneY: element.y },
+        appState,
+      );
+      const scale = cardScale(element);
+      const next = {
+        left: x,
+        top: y,
+        scale: appState.zoom.value * scale,
+        minHeight: element.height / scale,
+      };
+      setPosition((current) =>
+        current &&
+        current.left === next.left &&
+        current.top === next.top &&
+        current.scale === next.scale &&
+        current.minHeight === next.minHeight
+          ? current
+          : next,
+      );
+    };
+    update(api.getSceneElements(), api.getAppState());
+    return api.onChange(update);
+  }, [api, editing]);
+
+  const finishEditing = useCallback(
+    (data: CardData) => {
+      if (!api || !editing) {
+        return;
+      }
+      const element = api
+        .getSceneElementsIncludingDeleted()
+        .find((e) => e.id === editing.id);
+      setEditing(null);
+      if (!isCardElement(element)) {
+        return;
+      }
+      if (isCardEmpty(data)) {
+        // an empty card isn't kept
+        replaceElements(
+          new Map([[element.id, newElementWith(element, { isDeleted: true })]]),
+        );
+      } else if (
+        JSON.stringify(data.blocks) !==
+        JSON.stringify(getCardData(element).blocks)
+      ) {
+        updateCard(element, data);
+      }
+      containerRef.current
+        ?.querySelector<HTMLElement>(".excalidraw")
+        ?.focus({ preventScroll: true });
+    },
+    [api, editing, replaceElements, updateCard, containerRef],
+  );
+
+  // mouse and keyboard on the canvas
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!api || !container) {
+      return;
+    }
+    const onPointerMove = (event: PointerEvent) => {
+      pointerRef.current = { clientX: event.clientX, clientY: event.clientY };
+    };
+
+    const hitCard = (event: MouseEvent) => {
+      if (
+        !(event.target as HTMLElement).closest?.("canvas") ||
+        api.getAppState().viewModeEnabled
+      ) {
+        return null;
+      }
+      const point = scenePoint(event.clientX, event.clientY);
+      return cardAt(api.getSceneElements(), point.x, point.y);
+    };
+
+    // a click on a box of a checklist checks it
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        event.button !== 0 ||
+        event.shiftKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        api.getAppState().activeTool.type !== "selection"
+      ) {
+        return;
+      }
+      const hit = hitCard(event);
+      if (!hit) {
+        return;
+      }
+      const data = getCardData(hit.element);
+      const box = layoutCard(data).boxes.find(
+        (b) =>
+          hit.x >= b.x - 4 &&
+          hit.x <= b.x + b.size + 4 &&
+          hit.y >= b.y - 4 &&
+          hit.y <= b.y + b.size + 4,
+      );
+      if (!box) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      updateCard(hit.element, {
+        ...data,
+        blocks: data.blocks.map((block, index) =>
+          index === box.block ? { ...block, done: !block.done } : block,
+        ),
+      });
+    };
+
+    const onDoubleClick = (event: MouseEvent) => {
+      const hit = hitCard(event);
+      if (hit) {
+        event.preventDefault();
+        event.stopPropagation();
+        edit(hit.element);
+      }
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        isWritable(event.target) ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.isComposing
+      ) {
+        return;
+      }
+      const appState = api.getAppState();
+      if (
+        appState.viewModeEnabled ||
+        appState.editingTextElement ||
+        appState.openDialog ||
+        appState.openMenu ||
+        appState.contextMenu
+      ) {
+        return;
+      }
+      if (event.key.toLowerCase() === FORMATTED_CARD_KEY && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        createCardHere(true);
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey) {
+        const selected = api
+          .getSceneElements()
+          .filter((element) => appState.selectedElementIds[element.id]);
+        if (selected.length === 1 && isCardElement(selected[0])) {
+          event.preventDefault();
+          event.stopPropagation();
+          edit(selected[0]);
+        }
+      }
+    };
+
+    container.addEventListener("pointermove", onPointerMove, true);
+    container.addEventListener("pointerdown", onPointerDown, true);
+    container.addEventListener("dblclick", onDoubleClick, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      container.removeEventListener("pointermove", onPointerMove, true);
+      container.removeEventListener("pointerdown", onPointerDown, true);
+      container.removeEventListener("dblclick", onDoubleClick, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [api, containerRef, scenePoint, updateCard, createCardHere, edit]);
+
+  // PDFs and Markdown files dropped on the note
+  const addPdf = useCallback(
+    async (file: File, at: { x: number; y: number }) => {
+      if (!api) {
+        return;
+      }
+      api.setToast({ message: `Abrindo ${file.name}…` });
+      try {
+        const { pages, pageCount } = await renderPdfPages(file);
+        api.addFiles(pages.map((page) => page.file));
+        const gap = 40;
+        let x = at.x;
+        const elements = convertToExcalidrawElements([
+          {
+            type: "text",
+            x: at.x,
+            y: at.y - 34,
+            text: `${file.name}  ·  ${pageCount} ${
+              pageCount === 1 ? "página" : "páginas"
+            }`,
+            fontSize: 16,
+            fontFamily: FONT_FAMILY.Nunito,
+            strokeColor: "#868e96",
+          },
+          ...pages.map((page, index) => {
+            const width = page.width * PAGE_SCALE_ON_CANVAS;
+            const element = {
+              type: "image" as const,
+              x,
+              y: at.y,
+              width,
+              height: page.height * PAGE_SCALE_ON_CANVAS,
+              fileId: page.file.id,
+              status: "saved" as const,
+              locked: true,
+              customData: {
+                attachment: { name: file.name, page: index + 1 },
+              },
+            };
+            x += width + gap;
+            return element;
+          }),
+        ]);
+        replaceElements(new Map(), elements);
+        api.setToast({
+          message:
+            pageCount > MAX_PDF_PAGES
+              ? `Anexei as ${MAX_PDF_PAGES} primeiras páginas de ${pageCount}. As páginas ficam travadas: desenhe por cima com a caneta (P).`
+              : `PDF anexado. As páginas ficam travadas: desenhe por cima com a caneta (P).`,
+          duration: 5000,
+          closable: true,
+        });
+      } catch (error: any) {
+        console.error("Failed to open the PDF", error);
+        api.setToast({
+          message: `Não foi possível abrir ${file.name}: ${error.message}`,
+          closable: true,
+        });
+      }
+    },
+    [api, replaceElements],
+  );
+
+  const addMarkdown = useCallback(
+    async (file: File, at: { x: number; y: number }) => {
+      const blocks = parseMarkdown(await file.text());
+      addCard(
+        {
+          v: 1,
+          title: file.name,
+          blocks: blocks.length ? blocks : [{ type: "p", text: "" }],
+          width: 480,
+        },
+        at,
+        { edit: false },
+      );
+    },
+    [addCard],
+  );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!api || !container) {
+      return;
+    }
+    let depth = 0;
+    const onDragEnter = (event: DragEvent) => {
+      const kind = getDraggedKind(event.dataTransfer);
+      if (kind) {
+        depth++;
+        setDragKind(kind);
+      }
+    };
+    const onDragLeave = (event: DragEvent) => {
+      if (getDraggedKind(event.dataTransfer) && --depth <= 0) {
+        depth = 0;
+        setDragKind(null);
+      }
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (getDraggedKind(event.dataTransfer)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = "copy";
+        }
+      }
+    };
+    const onDrop = (event: DragEvent) => {
+      depth = 0;
+      setDragKind(null);
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      const ours = files.filter((f) => isPdfFile(f) || isMarkdownFile(f));
+      if (!ours.length || ours.length !== files.length) {
+        // anything else (images, scenes...) is the editor's
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      let at: { x: number; y: number } = scenePoint(
+        event.clientX,
+        event.clientY,
+      );
+      for (const file of ours) {
+        if (isPdfFile(file)) {
+          addPdf(file, at);
+        } else {
+          addMarkdown(file, at);
+        }
+        at = { x: at.x + 40, y: at.y + 40 };
+      }
+    };
+    container.addEventListener("dragenter", onDragEnter, true);
+    container.addEventListener("dragleave", onDragLeave, true);
+    container.addEventListener("dragover", onDragOver, true);
+    container.addEventListener("drop", onDrop, true);
+    return () => {
+      container.removeEventListener("dragenter", onDragEnter, true);
+      container.removeEventListener("dragleave", onDragLeave, true);
+      container.removeEventListener("dragover", onDragOver, true);
+      container.removeEventListener("drop", onDrop, true);
+    };
+  }, [api, containerRef, scenePoint, addPdf, addMarkdown]);
+
+  return (
+    <>
+      <FormattedTextButton
+        api={api}
+        containerRef={containerRef}
+        onClick={() => createCardHere(false)}
+      />
+      {editing &&
+        position &&
+        createPortal(
+          <FormattedCardEditor
+            key={editing.id}
+            data={editing.data}
+            theme={theme}
+            position={position}
+            onDone={finishEditing}
+          />,
+          document.body,
+        )}
+      {dragKind &&
+        containerRef.current?.querySelector(".excalidraw") &&
+        createPortal(
+          <div className="fcard-drop" aria-hidden="true">
+            <div className="fcard-drop__message">
+              {dragKind === "pdf" ? (
+                <>
+                  Solte para anexar o PDF
+                  <small>
+                    cada página fica travada na nota; desenhe por cima com a
+                    caneta
+                  </small>
+                </>
+              ) : (
+                <>
+                  Solte para criar um cartão com o Markdown
+                  <small>títulos, listas e tarefas já formatados</small>
+                </>
+              )}
+            </div>
+          </div>,
+          containerRef.current.querySelector(".excalidraw")!,
+        )}
+    </>
+  );
+};
+
+/** the "Texto" button, against the left side of the editor's toolbar */
+const FormattedTextButton = ({
+  api,
+  containerRef,
+  onClick,
+}: {
+  api: ExcalidrawImperativeAPI | null;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  onClick: () => void;
+}) => {
+  const [place, setPlace] = useState<{
+    right: number;
+    top: number;
+    height: number;
+    compact: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!api || !container) {
+      return;
+    }
+    const measure = () => {
+      const appState = api.getAppState();
+      const toolbar = container.querySelector(".App-toolbar");
+      if (!toolbar || appState.viewModeEnabled || appState.zenModeEnabled) {
+        setPlace(null);
+        return;
+      }
+      const rect = toolbar.getBoundingClientRect();
+      const menu = container
+        .querySelector(".excalidraw-ui-top-left")
+        ?.getBoundingClientRect();
+      const room = rect.left - 8 - (menu ? menu.right + 8 : 0);
+      const next =
+        room < rect.height
+          ? null
+          : {
+              right: window.innerWidth - rect.left + 8,
+              top: rect.top,
+              height: rect.height,
+              compact: room < 84,
+            };
+      setPlace((current) =>
+        JSON.stringify(current) === JSON.stringify(next) ? current : next,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    const toolbar = container.querySelector(".App-toolbar");
+    if (toolbar) {
+      observer.observe(toolbar);
+    }
+    window.addEventListener("resize", measure);
+    const unsubscribe = api.onChange(() => measure());
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      unsubscribe();
+    };
+  }, [api, containerRef]);
+
+  const root = containerRef.current?.querySelector(".excalidraw");
+  if (!place || !root) {
+    return null;
+  }
+  return createPortal(
+    <button
+      type="button"
+      className={clsx("fcard-button", {
+        "fcard-button--compact": place.compact,
+      })}
+      style={{
+        right: place.right,
+        top: place.top,
+        height: place.height,
+        minWidth: place.height,
+      }}
+      title={`Texto formatado (${FORMATTED_CARD_KEY.toUpperCase()})`}
+      aria-label="Texto formatado"
+      onClick={onClick}
+    >
+      {formattedTextIcon}
+      <span>Texto</span>
+    </button>,
+    root,
+  );
+};

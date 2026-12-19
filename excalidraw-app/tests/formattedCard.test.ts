@@ -1,0 +1,174 @@
+import {
+  applyPrefix,
+  isCardEmpty,
+  layoutCard,
+  parseMarkdown,
+  toMarkdown,
+  wrapText,
+} from "../notes/formattedCard";
+import { isMarkdownFile, isPdfFile } from "../notes/attachments";
+
+import type { CardData, MeasureText } from "../notes/formattedCard";
+
+// every character 8px wide, whatever the font
+const measure: MeasureText = (text) => text.length * 8;
+
+describe("prefixes typed at the start of a line", () => {
+  it.each([
+    ["# Ideias", "h1", "Ideias"],
+    ["## Esta semana", "h2", "Esta semana"],
+    ["* busca", "ul", "busca"],
+    ["- busca", "ul", "busca"],
+    ["1. desenhar", "ol", "desenhar"],
+    ["12) testar", "ol", "testar"],
+    ["[] abrir PR", "todo", "abrir PR"],
+    ["[ ] abrir PR", "todo", "abrir PR"],
+    ["- [ ] abrir PR", "todo", "abrir PR"],
+    ["``` ", "code", ""],
+  ])("%j becomes %s", (typed, type, text) => {
+    expect(applyPrefix(typed)).toEqual({ type, text, done: false });
+  });
+
+  it("checked items", () => {
+    expect(applyPrefix("[x] feito")).toEqual({
+      type: "todo",
+      text: "feito",
+      done: true,
+    });
+  });
+
+  it("a non-breaking space (from contenteditable) counts as a space", () => {
+    expect(applyPrefix("#\u00a0")).toEqual({
+      type: "h1",
+      text: "",
+      done: false,
+    });
+  });
+
+  it.each(["#hashtag", "*negrito*", "1.5 kg", "-10%", "[link]", "texto"])(
+    "%j stays plain text",
+    (typed) => {
+      expect(applyPrefix(typed)).toBeNull();
+    },
+  );
+});
+
+describe("Markdown files", () => {
+  it("reads titles, lists, checklists, code and paragraphs", () => {
+    const blocks = parseMarkdown(
+      [
+        "# Plano do TCC",
+        "",
+        "Entrega da **proposta**: `20/02`",
+        "continua aqui",
+        "",
+        "## Esta semana",
+        "- [x] Escolher orientador",
+        "- [ ] Ler [artigos](https://exemplo.com)",
+        "* item",
+        "1. Introdução",
+        "2. Proposta",
+        "",
+        "```sh",
+        "yarn desktop:package",
+        "  indentado",
+        "```",
+        "---",
+        "> citação",
+      ].join("\r\n"),
+    );
+    expect(blocks).toEqual([
+      { type: "h1", text: "Plano do TCC" },
+      { type: "p", text: "Entrega da proposta: 20/02 continua aqui" },
+      { type: "h2", text: "Esta semana" },
+      { type: "todo", text: "Escolher orientador", done: true },
+      { type: "todo", text: "Ler artigos", done: false },
+      { type: "ul", text: "item" },
+      { type: "ol", text: "Introdução" },
+      { type: "ol", text: "Proposta" },
+      { type: "code", text: "yarn desktop:package\n  indentado" },
+      { type: "p", text: "citação" },
+    ]);
+  });
+
+  it("goes back to Markdown", () => {
+    const data: CardData = {
+      v: 1,
+      width: 440,
+      blocks: parseMarkdown("# A\n- b\n1. c\n2. d\n- [x] e\n\ntexto"),
+    };
+    expect(toMarkdown(data)).toBe("# A\n- b\n1. c\n2. d\n- [x] e\ntexto");
+  });
+
+  it("knows the files", () => {
+    const file = (name: string, type = "") => new File([""], name, { type });
+    expect(isMarkdownFile(file("plano.md"))).toBe(true);
+    expect(isMarkdownFile(file("NOTAS.Markdown"))).toBe(true);
+    expect(isMarkdownFile(file("x", "text/markdown"))).toBe(true);
+    expect(isMarkdownFile(file("foto.png", "image/png"))).toBe(false);
+    expect(isPdfFile(file("lista.PDF"))).toBe(true);
+    expect(isPdfFile(file("x", "application/pdf"))).toBe(true);
+    expect(isPdfFile(file("cena.excalidraw"))).toBe(false);
+  });
+});
+
+describe("drawing the card", () => {
+  it("wraps long lines and breaks words longer than a line", () => {
+    expect(wrapText("um dois tres quatro", 80, "", measure)).toEqual([
+      "um dois",
+      "tres",
+      "quatro",
+    ]);
+    expect(wrapText("abcdefghijklmnop", 64, "", measure)).toEqual([
+      "abcdefgh",
+      "ijklmnop",
+    ]);
+    expect(wrapText("a\n\nb", 64, "", measure)).toEqual(["a", "", "b"]);
+  });
+
+  const card: CardData = {
+    v: 1,
+    width: 440,
+    blocks: [
+      { type: "h1", text: "Ideias" },
+      { type: "todo", text: "abrir PR", done: true },
+      { type: "todo", text: "testar <no> Mac & Windows" },
+      { type: "ol", text: "um" },
+      { type: "ol", text: "dois" },
+    ],
+  };
+
+  it("grows with its content and knows where its boxes are", () => {
+    const { height, boxes } = layoutCard(card, measure);
+    const bigger = layoutCard(
+      {
+        ...card,
+        blocks: [...card.blocks, { type: "p", text: "mais uma linha" }],
+      },
+      measure,
+    );
+    expect(bigger.height).toBeGreaterThan(height);
+    expect(boxes.map((box) => box.block)).toEqual([1, 2]);
+    expect(boxes[1].y).toBeGreaterThan(boxes[0].y);
+  });
+
+  it("draws a valid SVG, with texts escaped and lists numbered", () => {
+    const { svg } = layoutCard(card, measure);
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    expect(doc.querySelector("parsererror")).toBeNull();
+    const texts = Array.from(doc.querySelectorAll("text")).map(
+      (t) => t.textContent,
+    );
+    expect(texts).toEqual(
+      expect.arrayContaining(["testar <no> Mac & Windows", "1.", "2."]),
+    );
+  });
+
+  it("an empty card", () => {
+    expect(isCardEmpty({ v: 1, width: 440, blocks: [] })).toBe(true);
+    expect(
+      isCardEmpty({ v: 1, width: 440, blocks: [{ type: "p", text: "  " }] }),
+    ).toBe(true);
+    expect(isCardEmpty(card)).toBe(false);
+  });
+});
