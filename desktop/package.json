@@ -8,12 +8,12 @@
   "main": "dist/main.mjs",
   "desktopName": "excalidraw-notes.desktop",
   "scripts": {
-    "build:web": "yarn --cwd .. build:app:docker",
+    "build:web": "pnpm --dir .. build:app:docker",
     "build:main": "esbuild src/main.mts --bundle --platform=node --format=esm --target=node24 --external:electron --outfile=dist/main.mjs",
     "typecheck": "tsc -p .",
-    "dev": "yarn build:main && electron .",
-    "start": "yarn build:web && yarn dev",
-    "package": "yarn build:web && yarn build:main && electron-builder --publish never"
+    "dev": "pnpm build:main && electron .",
+    "start": "pnpm build:web && pnpm dev",
+    "package": "pnpm build:web && pnpm build:main && electron-builder --publish never"
   },
   "build": {
     "appId": "com.lucassantoss.excalidraw-notes",

@@ -1,7 +1,7 @@
 import React from "react";
 
 import { KEYS } from "@excalidraw/common";
-import { CaptureUpdateAction } from "@excalidraw/element";
+import { CaptureUpdateAction } from "@excalidraw/history";
 
 import { Excalidraw } from "../index";
 import { editorJotaiStore } from "../editor-jotai";

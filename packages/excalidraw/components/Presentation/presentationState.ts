@@ -1,5 +1,5 @@
+import { CaptureUpdateAction } from "@excalidraw/history";
 import {
-  CaptureUpdateAction,
   getFrameLikeTitle,
   isFrameLikeElement,
   newElementWith,

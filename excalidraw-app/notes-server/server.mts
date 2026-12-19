@@ -2,7 +2,7 @@
  * Standalone server for the notes app: serves the production build
  * (`excalidraw-app/build`) and the SQLite-backed notes API.
  *
- * Usage: `yarn start:notes` (from the repo root), then open
+ * Usage: `pnpm start:notes` (from the repo root), then open
  * http://localhost:5001. Configure with `PORT`, `HOST` and `NOTES_DB_PATH`.
  */
 
