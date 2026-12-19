@@ -29,9 +29,17 @@ export type NoteSummary = {
 
 export type SearchResult = NoteSummary & {
   /** where the query was found (`null`: no query, most recent notes) */
-  matchedIn: "title" | "content" | null;
+  matchedIn: "title" | "content" | "attachment" | null;
   /** an excerpt of the drawing's text around the match */
   snippet: string | null;
+  /** the attachment the snippet comes from, when found in one */
+  attachment?: {
+    elementId: string;
+    kind: "card" | "pdf";
+    /** the card's title, or the PDF's file name */
+    name: string | null;
+    page: number | null;
+  };
 };
 
 /** a note that mentions another with `@` (`GET /api/notes/:id/backlinks`) */

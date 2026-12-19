@@ -28,6 +28,7 @@ import { useAppLangCode } from "../app-language/language-state";
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
 import { takeOpenedFromBacklinks } from "./backlinks";
+import { SearchFocus } from "./SearchFocus";
 import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
 import { NoteAttachments } from "./NoteAttachments";
@@ -877,6 +878,7 @@ export const NoteEditor = ({
         containerRef={containerRef}
         theme={editorTheme}
       />
+      <SearchFocus api={excalidrawAPI} noteId={noteId} loaded={initialData} />
       <NoteLinkHoverTooltip hover={linkHover} theme={editorTheme} />
       <NoteLinkSuggestions
         api={excalidrawAPI}

@@ -45,6 +45,27 @@ export type PdfPage = {
   /** size in points (1/72 in) */
   width: number;
   height: number;
+  /** the page's text (empty for a scanned page), for searching notes */
+  text: string;
+};
+
+/** a PDF page's text, in reading order, with its line breaks */
+const readPageText = async (page: any): Promise<string> => {
+  const content = await page.getTextContent();
+  let text = "";
+  for (const item of content.items as { str?: string; hasEOL?: boolean }[]) {
+    if (typeof item.str !== "string") {
+      continue;
+    }
+    text += item.str;
+    if (item.hasEOL) {
+      text += "\n";
+    }
+  }
+  return text
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 };
 
 const newFileId = () =>
@@ -97,6 +118,7 @@ export const renderPdfPages = async (
         },
         width: size.width,
         height: size.height,
+        text: await readPageText(page).catch(() => ""),
       });
       page.cleanup();
     }

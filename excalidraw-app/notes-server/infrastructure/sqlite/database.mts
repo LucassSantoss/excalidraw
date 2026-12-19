@@ -9,7 +9,10 @@ import { DatabaseSync } from "node:sqlite";
 
 import { extractMentionSources } from "../../domain/backlinks.mts";
 import { DAILY_FOLDER_KIND } from "../../domain/folders.mts";
-import { extractNoteText } from "../../domain/search.mts";
+import {
+  extractAttachmentTexts,
+  extractNoteText,
+} from "../../domain/search.mts";
 
 import type { RunInTransaction } from "../../application/ports.mts";
 
@@ -112,6 +115,27 @@ export const openDatabase = (dbFile: string) => {
       .prepare(`SELECT id, elements FROM notes`)
       .all() as { id: string; elements: string }[]) {
       setContentText.run(extractNoteText(JSON.parse(elements)), id);
+    }
+  }
+  if (!noteColumns.has("attachment_texts")) {
+    // the text inside the formatted cards and PDF pages of the drawing, for
+    // searching notes (PDFs attached before this keep no text)
+    db.exec(`ALTER TABLE notes ADD COLUMN attachment_texts TEXT NOT NULL
+      DEFAULT '[]'`);
+    const setAttachmentTexts = db.prepare(
+      `UPDATE notes SET attachment_texts = ? WHERE id = ?`,
+    );
+    for (const { id, elements } of db
+      .prepare(
+        `SELECT id, elements FROM notes
+         WHERE elements LIKE '%excalidrawNotesCard%'
+           OR elements LIKE '%"attachment"%'`,
+      )
+      .all() as { id: string; elements: string }[]) {
+      setAttachmentTexts.run(
+        JSON.stringify(extractAttachmentTexts(JSON.parse(elements))),
+        id,
+      );
     }
   }
   if (!noteColumns.has("mention_sources")) {

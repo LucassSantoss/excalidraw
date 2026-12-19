@@ -1415,10 +1415,39 @@ describe("notes API: search", () => {
   const search = async (q: string) =>
     (await request("GET", `/api/notes/search?q=${encodeURIComponent(q)}`))
       .body as {
+      id: string;
       title: string;
       matchedIn: string | null;
       snippet: string | null;
+      attachment?: {
+        elementId: string;
+        kind: string;
+        name: string | null;
+        page: number | null;
+      };
     }[];
+
+  const card = (id: string, title: string | undefined, lines: string[]) => ({
+    id,
+    type: "image",
+    fileId: `file-${id}`,
+    customData: {
+      excalidrawNotesCard: {
+        v: 1,
+        title,
+        width: 440,
+        blocks: lines.map((line) => ({ type: "p", text: line })),
+      },
+    },
+  });
+
+  const pdfPage = (id: string, name: string, page: number, value: string) => ({
+    id,
+    type: "image",
+    fileId: `file-${id}`,
+    locked: true,
+    customData: { attachment: { name, page, text: value } },
+  });
 
   it("finds notes by title and by the text in their drawings", async () => {
     await createDrawnNote("Reunião de equipe", [text("a", "pauta")]);
@@ -1519,6 +1548,111 @@ describe("notes API: search", () => {
     expect(
       await request("GET", "/api/notes/search?q=plano&folder=nope"),
     ).toMatchObject({ status: 404, body: { error: "folder not found" } });
+  });
+
+  it("finds notes by the text inside their cards and PDF pages", async () => {
+    await createDrawnNote("Lista 3", [
+      text("t", "lista-criptografia.pdf · 2 páginas"),
+      pdfPage("p1", "lista-criptografia.pdf", 1, "Cifra de bloco e de fluxo"),
+      pdfPage(
+        "p2",
+        "lista-criptografia.pdf",
+        2,
+        "Parte 2\n6. Compare SHA-256 e bcrypt para guardar senhas.",
+      ),
+    ]);
+    await createDrawnNote("Ideias do app", [
+      card("c", "plano-do-tcc.md", [
+        "Plano do TCC",
+        "Ler 3 artigos sobre grafos",
+      ]),
+    ]);
+    await createDrawnNote("Reunião", [
+      text("r", "estudar grafos de conhecimento"),
+    ]);
+
+    expect(await search("BCRYPT senhas")).toEqual([
+      expect.objectContaining({
+        title: "Lista 3",
+        matchedIn: "attachment",
+        snippet: expect.stringContaining("bcrypt para guardar senhas"),
+        attachment: {
+          elementId: "p2",
+          kind: "pdf",
+          name: "lista-criptografia.pdf",
+          page: 2,
+        },
+      }),
+    ]);
+    // found in the drawing's text and in an attachment: most recent first
+    expect(
+      (await search("grafos")).map(({ title, matchedIn, attachment }) => [
+        title,
+        matchedIn,
+        attachment?.name ?? null,
+      ]),
+    ).toEqual([
+      ["Reunião", "content", null],
+      ["Ideias do app", "attachment", "plano-do-tcc.md"],
+    ]);
+    // the card's file name is searchable too, and words may be in the title
+    expect((await search("ideias plano-do-tcc"))[0]).toMatchObject({
+      title: "Ideias do app",
+      matchedIn: "attachment",
+    });
+    expect((await search("ideias app"))[0]).toMatchObject({
+      matchedIn: "title",
+    });
+  });
+
+  it("forgets the text of edited and deleted attachments", async () => {
+    const note = await createDrawnNote("Nota", [
+      card("c", undefined, ["tesouro escondido"]),
+    ]);
+    expect((await search("tesouro")).map((r) => r.title)).toEqual(["Nota"]);
+
+    await request("PUT", `/api/notes/${note.id}`, {
+      elements: [card("c", undefined, ["outra coisa"])],
+    });
+    expect(await search("tesouro")).toEqual([]);
+    // a card without a file name goes by its first line
+    expect((await search("outra"))[0].attachment).toMatchObject({
+      kind: "card",
+      name: "outra coisa",
+    });
+
+    await request("PUT", `/api/notes/${note.id}`, {
+      elements: [{ ...card("c", undefined, ["outra coisa"]), isDeleted: true }],
+    });
+    expect(await search("outra")).toEqual([]);
+  });
+
+  it("finds a duplicated note by its attachments", async () => {
+    const note = await createDrawnNote("Original", [
+      pdfPage("p", "contrato.pdf", 1, "cláusula de rescisão"),
+    ]);
+    const copy = (await request("POST", `/api/notes/${note.id}/duplicate`))
+      .body;
+    expect((await search("rescisao")).map((r) => r.id).sort()).toEqual(
+      [note.id, copy.id].sort(),
+    );
+  });
+
+  it("indexes the attachments of existing databases", async () => {
+    await stopServer();
+    const old = new DatabaseSync(dbFile);
+    old.exec(`ALTER TABLE notes DROP COLUMN attachment_texts`);
+    old
+      .prepare(
+        `INSERT INTO notes (id, title, elements, created_at, updated_at)
+         VALUES ('old', 'Antiga', ?, 1, 1)`,
+      )
+      .run(JSON.stringify([card("c", "receita.md", ["bolo de cenoura"])]));
+    old.close();
+    await startServer();
+    expect(await search("cenoura")).toEqual([
+      expect.objectContaining({ title: "Antiga", matchedIn: "attachment" }),
+    ]);
   });
 
   it("indexes the drawings of existing databases", async () => {

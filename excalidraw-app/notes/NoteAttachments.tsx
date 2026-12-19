@@ -486,7 +486,11 @@ export const NoteAttachments = ({
               status: "saved" as const,
               locked: true,
               customData: {
-                attachment: { name: file.name, page: index + 1 },
+                attachment: {
+                  name: file.name,
+                  page: index + 1,
+                  text: page.text,
+                },
               },
             };
             x += width + gap;

@@ -457,6 +457,35 @@
     }
   }
 
+  &__source {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 45%;
+    padding: 0.05rem 0.45rem 0.05rem 0.35rem;
+    border-radius: 0.4rem;
+    background: var(--qs-chip);
+    color: var(--qs-text);
+    font-weight: 500;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__snippet {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+
+    mark {
+      background: none;
+      color: var(--qs-text);
+      font-weight: 700;
+    }
+  }
+
   &__badge {
     flex-shrink: 0;
     padding: 0.1rem 0.5rem;

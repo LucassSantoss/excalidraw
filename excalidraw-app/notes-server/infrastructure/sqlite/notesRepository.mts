@@ -2,7 +2,11 @@ import {
   extractMentionSources,
   parseMentionSources,
 } from "../../domain/backlinks.mts";
-import { extractNoteText } from "../../domain/search.mts";
+import {
+  extractAttachmentTexts,
+  extractNoteText,
+  parseAttachmentTexts,
+} from "../../domain/search.mts";
 
 import type { DatabaseSync } from "node:sqlite";
 
@@ -75,8 +79,9 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
   );
   const copyThumbnailStale = db.prepare(
     `UPDATE notes SET
-       (thumbnail_stale, content_text, mention_sources) =
-       (SELECT thumbnail_stale, content_text, mention_sources FROM notes
+       (thumbnail_stale, content_text, attachment_texts, mention_sources) =
+       (SELECT thumbnail_stale, content_text, attachment_texts,
+          mention_sources FROM notes
         WHERE id = ?)
      WHERE id = ?`,
   );
@@ -101,7 +106,7 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
   const deleteNote = db.prepare(`DELETE FROM notes WHERE id = ?`);
   const findThumbnail = db.prepare(`SELECT thumbnail FROM notes WHERE id = ?`);
   const listSearchable = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, content_text FROM notes`,
+    `SELECT ${SUMMARY_COLUMNS}, content_text, attachment_texts FROM notes`,
   );
   const listMentionSources = db.prepare(
     `SELECT ${SUMMARY_COLUMNS}, mention_sources FROM notes`,
@@ -162,6 +167,8 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
       if (fields.elements !== undefined) {
         assignments.push("content_text = ?");
         values.push(extractNoteText(fields.elements));
+        assignments.push("attachment_texts = ?");
+        values.push(JSON.stringify(extractAttachmentTexts(fields.elements)));
         assignments.push("mention_sources = ?");
         values.push(JSON.stringify(extractMentionSources(fields.elements)));
       }
@@ -205,12 +212,16 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
       saveThumbnail.run(thumbnail, id);
     },
     listSearchable: () =>
-      (listSearchable.all() as (NoteRow & { content_text: string })[]).map(
-        (row) => ({
-          note: toNoteSummary(row),
-          contentText: row.content_text,
-        }),
-      ),
+      (
+        listSearchable.all() as (NoteRow & {
+          content_text: string;
+          attachment_texts: string;
+        })[]
+      ).map((row) => ({
+        note: toNoteSummary(row),
+        contentText: row.content_text,
+        attachmentTexts: parseAttachmentTexts(row.attachment_texts),
+      })),
     listMentionSources: () =>
       (
         listMentionSources.all() as (NoteRow & { mention_sources: string })[]
