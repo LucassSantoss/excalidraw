@@ -14,6 +14,7 @@ import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
+
 import type {
   AppState,
   BinaryFiles,
@@ -32,7 +33,16 @@ import { BacklinksButton } from "./BacklinksButton";
 import { HistoryButtons } from "./HistoryButtons";
 import { NoteAttachments } from "./NoteAttachments";
 import { NotesMap } from "./NotesMap";
-import { homeIcon, notesMapIcon, templateIcon } from "./icons";
+import {
+  homeIcon,
+  notesMapIcon,
+  saveConflictIcon,
+  saveErrorIcon,
+  savedIcon,
+  savingIcon,
+  templateIcon,
+  unsavedIcon,
+} from "./icons";
 import {
   IndexedDBLibraryMigrationAdapter,
   SQLiteLibraryAdapter,
@@ -61,6 +71,8 @@ import { openInBrowser, toWebUrl } from "./textUrls";
 import { renderThumbnail } from "./thumbnail";
 
 import "./NoteEditor.scss";
+
+import type { ReactNode } from "react";
 
 import type { NoteLinkTarget } from "./noteLinks";
 import type { Note } from "./notesApi";
@@ -99,6 +111,16 @@ const SAVE_STATUS_LABELS: Record<SaveStatus, string> = {
   saving: "Salvando…",
   error: "Erro ao salvar",
   conflict: "Alterada em outro lugar",
+};
+
+// an icon, not words: words change width with the status and push the bar's
+// other buttons around (the words show on hover)
+const SAVE_STATUS_ICONS: Record<SaveStatus, ReactNode> = {
+  saved: savedIcon,
+  pending: unsavedIcon,
+  saving: savingIcon,
+  error: saveErrorIcon,
+  conflict: saveConflictIcon,
 };
 
 /** `undefined`: failed, or took too long (see `THUMBNAIL_TIMEOUT_MS`) */
@@ -880,8 +902,12 @@ export const NoteEditor = ({
                 `note-editor__status--${saver.status}`,
               )}
               title={SAVE_STATUS_LABELS[saver.status]}
+              role="status"
             >
-              {isMobile ? "" : SAVE_STATUS_LABELS[saver.status]}
+              {SAVE_STATUS_ICONS[saver.status]}
+              <span className="note-editor__status-label">
+                {SAVE_STATUS_LABELS[saver.status]}
+              </span>
             </span>
             <div className="note-editor__group">
               <HistoryButtons className="note-editor__button" />
