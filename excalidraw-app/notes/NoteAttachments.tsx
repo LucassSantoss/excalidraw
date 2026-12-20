@@ -728,7 +728,7 @@ const FormattedTextButton = ({
       observer.observe(toolbar);
     }
     // the toolbar moves without changing size when the columns around it
-    // do (the title, the "↰ N" of the notes citing this one and "Salvo"
+    // do (the title, the "↰ N" of the notes citing this one and the save status
     // arrive after it): watching the columns catches that
     container
       .querySelectorAll(".exc-region-columns > *")

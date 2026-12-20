@@ -44,15 +44,35 @@
     }
   }
 
+  // the save status: a small icon in a box of fixed size, so a change of
+  // status never moves the bar's other buttons; its words show on hover
+  // and are read by screen readers
   .note-editor__status {
-    min-width: 0.5rem;
-    font-size: 0.75rem;
-    white-space: nowrap;
+    position: relative;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
     color: var(--color-gray-50);
+    cursor: default;
 
-    &--pending,
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+
+    &--pending {
+      color: var(--color-gray-40);
+    }
+
     &--saving {
       color: var(--color-gray-40);
+
+      svg {
+        animation: note-editor-status-spin 0.9s linear infinite;
+      }
     }
 
     &--conflict {
@@ -61,28 +81,30 @@
 
     &--error {
       color: var(--color-danger, #db6965);
-      font-weight: 600;
     }
   }
 
-  // narrow windows: the title gets narrower and the save status turns into
-  // a dot (its words show on hover), so the bar fits down to the app's
-  // smallest window (640px)
+  .note-editor__status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note-editor__status--saving svg {
+      animation: none;
+    }
+  }
+
+  // narrow windows: the title gets narrower, so the bar fits down to the
+  // app's smallest window (640px)
   @media (max-width: 1000px) {
     .note-editor__title {
       min-width: 6.5rem;
       max-width: 26vw;
-    }
-
-    .note-editor__status {
-      width: 0.5rem;
-      height: 0.5rem;
-      min-width: 0;
-      overflow: hidden;
-      border-radius: 50%;
-      background: currentColor;
-      font-size: 0;
-      opacity: 0.7;
     }
   }
 
@@ -216,4 +238,10 @@
   [data-testid="load-button"]
   .dropdown-menu-item__shortcut {
   display: none;
+}
+
+@keyframes note-editor-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

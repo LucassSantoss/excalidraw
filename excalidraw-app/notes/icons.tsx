@@ -273,3 +273,45 @@ export const folderMoveIcon = createIcon(
   </g>,
   tablerIconProps,
 );
+
+// the note's save status, in the editor's top bar: one small icon each, in
+// a box of fixed size, so a change of status never moves the bar's buttons
+export const savedIcon = createIcon(
+  <g>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    <path d="M9 12l2 2l4 -4" />
+  </g>,
+  tablerIconProps,
+);
+
+export const unsavedIcon = createIcon(
+  <g>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" fill="currentColor" />
+  </g>,
+  tablerIconProps,
+);
+
+// spins with CSS while saving
+export const savingIcon = createIcon(
+  <path d="M12 3a9 9 0 1 0 9 9" />,
+  tablerIconProps,
+);
+
+export const saveErrorIcon = createIcon(
+  <g>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    <path d="M12 8v4" />
+    <path d="M12 16h.01" />
+  </g>,
+  tablerIconProps,
+);
+
+export const saveConflictIcon = createIcon(
+  <g>
+    <path d="M10.24 3.957l-8.422 14.06a1.989 1.989 0 0 0 1.7 2.983h16.845a1.989 1.989 0 0 0 1.7 -2.983l-8.423 -14.06a1.989 1.989 0 0 0 -3.4 0z" />
+    <path d="M12 9v4" />
+    <path d="M12 17h.01" />
+  </g>,
+  tablerIconProps,
+);
