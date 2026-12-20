@@ -63,20 +63,22 @@ const FOLDER_PATH =
 const STAR_PATH =
   "M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z";
 
-/** what's shown, kept for the next time */
-const SETTINGS_KEY = "excalidraw-notes-map";
-type Settings = { showFolders: boolean; colorful: boolean };
-const readSettings = (): Settings => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
-    return {
-      showFolders: saved.showFolders !== false,
-      colorful: saved.colorful === true,
-    };
-  } catch {
-    return { showFolders: true, colorful: false };
-  }
+/**
+ * what's shown: the map always opens with all of it (folders, their colors
+ * and the notes without links); the buttons turn each off until it closes
+ */
+type Settings = {
+  showFolders: boolean;
+  colorful: boolean;
+  showUnlinked: boolean;
 };
+const DEFAULT_SETTINGS: Settings = {
+  showFolders: true,
+  colorful: true,
+  showUnlinked: true,
+};
+/** where earlier versions kept the buttons' state (no longer read) */
+const OLD_SETTINGS_KEY = "excalidraw-notes-map";
 
 type Scope = "all" | "around";
 type View = { x: number; y: number; k: number };
@@ -157,8 +159,8 @@ export const NotesMap = ({
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>(currentNoteId ? "around" : "all");
-  const [settings, setSettings] = useState(readSettings);
-  const [showUnlinked, setShowUnlinked] = useState(false);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const { showUnlinked } = settings;
   const [query, setQuery] = useState("");
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -180,11 +182,16 @@ export const NotesMap = ({
   const unpickRef = useRef(() => {});
 
   const updateSettings = (change: Partial<Settings>) =>
-    setSettings((settings) => {
-      const next = { ...settings, ...change };
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-      return next;
-    });
+    setSettings((settings) => ({ ...settings, ...change }));
+
+  // what earlier versions kept: not used anymore
+  useEffect(() => {
+    try {
+      localStorage.removeItem(OLD_SETTINGS_KEY);
+    } catch {
+      // nothing kept
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -855,7 +862,9 @@ export const NotesMap = ({
                     "is-active": showUnlinked,
                   })}
                   aria-pressed={showUnlinked}
-                  onClick={() => setShowUnlinked((show) => !show)}
+                  onClick={() =>
+                    updateSettings({ showUnlinked: !showUnlinked })
+                  }
                   title="Mostra também as notas que não citam nem são citadas por nenhuma"
                 >
                   Sem ligação · {unlinkedCount}
