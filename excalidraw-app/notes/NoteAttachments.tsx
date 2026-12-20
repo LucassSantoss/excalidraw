@@ -6,6 +6,7 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import { FONT_FAMILY } from "@excalidraw/common";
+import { getCornerRadius } from "@excalidraw/element";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -27,8 +28,10 @@ import {
 } from "./attachments";
 import {
   CARD_KEY,
+  CARD_STYLE,
   DEFAULT_CARD_WIDTH,
   getCardData,
+  getCardRadius,
   isCardElement,
   isCardEmpty,
   layoutCard,
@@ -68,10 +71,11 @@ const isWritable = (target: EventTarget | null) => {
 };
 
 /** draws a card's picture: a new file each time, so the canvas shows it */
-const drawCard = (data: CardData) => {
-  const layout = layoutCard(data);
+const drawCard = (cardData: CardData) => {
+  const layout = layoutCard(cardData);
+  const data = { ...cardData, fileId: newFileId() };
   const file: BinaryFileData = {
-    id: newFileId(),
+    id: data.fileId,
     mimeType: "image/svg+xml",
     dataURL: svgToDataURL(layout.svg) as BinaryFileData["dataURL"],
     created: Date.now(),
@@ -82,6 +86,20 @@ const drawCard = (data: CardData) => {
 /** the card's scale on the canvas (it may have been resized) */
 const cardScale = (element: CardElement) =>
   element.width / getCardData(element).width || 1;
+
+/**
+ * the radius the card's corners are drawn with, in the units of its width:
+ * with round edges the canvas cuts the picture to the element's corners, so
+ * the picture's border follows them (none: the card's own corners)
+ */
+const cardRadius = (element: CardElement) =>
+  element.roundness
+    ? Math.round(
+        (getCornerRadius(Math.min(element.width, element.height), element) /
+          cardScale(element)) *
+          10,
+      ) / 10
+    : undefined;
 
 /** the topmost card at a point of the canvas, and the point in its units */
 const cardAt = (
@@ -196,11 +214,22 @@ export const NoteAttachments = ({
 
   /** saves a card's new content (and draws it again) */
   const updateCard = useCallback(
-    (element: CardElement, data: CardData) => {
+    (
+      element: CardElement,
+      data: CardData,
+      captureUpdate: keyof typeof CaptureUpdateAction = "IMMEDIATELY",
+    ) => {
       if (!api) {
         return;
       }
-      const { layout, file, data: drawn } = drawCard(data);
+      const {
+        layout,
+        file,
+        data: drawn,
+      } = drawCard({
+        ...data,
+        radius: cardRadius(element),
+      });
       api.addFiles([file]);
       replaceElements(
         new Map([
@@ -214,10 +243,59 @@ export const NoteAttachments = ({
             }),
           ],
         ]),
+        [],
+        captureUpdate,
       );
     },
     [api, replaceElements],
   );
+
+  // a card's edges turned round or sharp (or a round card resized): its
+  // picture drawn again with corners that follow the element's. Also a
+  // picture that doesn't match its card's data (after undo).
+  useEffect(() => {
+    if (!api) {
+      return;
+    }
+    let pending = false;
+    const update = (
+      elements: readonly ExcalidrawElement[],
+      appState: AppState,
+    ) => {
+      if (pending || appState.isResizing) {
+        return;
+      }
+      const stale = elements.filter((element): element is CardElement => {
+        if (!isCardElement(element) || element.isDeleted) {
+          return false;
+        }
+        const data = getCardData(element);
+        return (
+          (!!data.fileId && data.fileId !== element.fileId) ||
+          Math.abs(
+            (cardRadius(element) ?? CARD_STYLE.radius) - getCardRadius(data),
+          ) > 0.25
+        );
+      });
+      if (!stale.length) {
+        return;
+      }
+      // not inside the editor's own update
+      pending = true;
+      queueMicrotask(() => {
+        pending = false;
+        const scene = api.getSceneElements();
+        stale.forEach((card) => {
+          const element = scene.find((e) => e.id === card.id);
+          if (isCardElement(element) && !element.isDeleted) {
+            updateCard(element, getCardData(element), "NEVER");
+          }
+        });
+      });
+    };
+    update(api.getSceneElements(), api.getAppState());
+    return api.onChange(update);
+  }, [api, updateCard]);
 
   /** adds a card with its top left corner at a point of the canvas */
   const addCard = useCallback(
