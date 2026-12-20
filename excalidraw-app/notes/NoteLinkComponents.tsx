@@ -11,13 +11,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawTextElement } from "@excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
-import { foldersApi, getFolderPaths } from "./notesApi";
+import { plusIcon } from "./icons";
+import { foldersApi, getFolderPaths, notesApi } from "./notesApi";
 import {
   getElementTextLinks,
   getNoteLinkRefs,
   NOTE_LINKS_CUSTOM_DATA_KEY,
   noteLinkStore,
   pruneNoteLinkRefs,
+  slugifyNoteTitle,
   suggestNotes,
 } from "./noteLinks";
 
@@ -348,9 +350,37 @@ type Suggestions = {
   atIndex: number;
   query: string;
   notes: NoteLinkTarget[];
+  /** the title of the note "Criar nota" makes (`null`: not offered) */
+  createTitle: string | null;
+  /** the note picked (`notes.length`: "Criar nota"; -1: nothing, so Enter
+   * stays a new line) */
   activeIndex: number;
   x: number;
   y: number;
+};
+
+/**
+ * The title of the note to offer creating for what's typed after `@`, or
+ * `null`: nothing typed yet, a space at the end (the sentence goes on), a
+ * note already has that title, or it starts with a whole title and goes on
+ * (`@RSA na prática e mais…`: a link already written, then more text)
+ */
+const getCreateTitle = (query: string, notes: readonly NoteLinkTarget[]) => {
+  const title = query.trim();
+  if (title.length < 2 || /\s$/.test(query)) {
+    return null;
+  }
+  const slug = slugifyNoteTitle(title);
+  if (!slug) {
+    return null;
+  }
+  const isTaken = notes.some((note) => {
+    const titleSlug = slugifyNoteTitle(note.title);
+    return (
+      !!titleSlug && (titleSlug === slug || slug.startsWith(`${titleSlug}-`))
+    );
+  });
+  return isTaken ? null : title;
 };
 
 /**
@@ -400,24 +430,31 @@ export const NoteLinkSuggestions = ({
         return;
       }
       const query = match[1];
-      const notes = suggestNotes(query, noteLinkStore.getNotes(), {
+      const allNotes = noteLinkStore.getNotes();
+      const notes = suggestNotes(query, allNotes, {
         excludeId: currentNoteId,
       });
-      if (!notes.length) {
+      const createTitle = getCreateTitle(query, allNotes);
+      if (!notes.length && !createTitle) {
         setSuggestions(null);
         return;
       }
       const atIndex = caret - query.length - 1;
       const position = getCaretPosition(textarea, atIndex);
+      const count = notes.length + (createTitle ? 1 : 0);
       setSuggestions((current) => ({
         textarea,
         atIndex,
         query,
         notes,
+        createTitle,
+        // only "Criar nota": nothing picked until ↓, so Enter is a new line
         activeIndex:
           current && current.atIndex === atIndex && current.query === query
-            ? Math.min(current.activeIndex, notes.length - 1)
-            : 0,
+            ? Math.min(current.activeIndex, count - 1)
+            : notes.length
+            ? 0
+            : -1,
         x: position.x,
         y: position.y,
       }));
@@ -425,24 +462,27 @@ export const NoteLinkSuggestions = ({
     [currentNoteId],
   );
 
-  const pick = useCallback(
-    (note: NoteLinkTarget) => {
-      const current = suggestionsRef.current;
-      if (!current) {
-        return;
-      }
-      const { textarea, atIndex } = current;
-      const caret = textarea.selectionStart;
-      const after = textarea.value.slice(caret);
-      const inserted = `@${note.title}${/^\s/.test(after) ? "" : " "}`;
-      textarea.value = textarea.value.slice(0, atIndex) + inserted + after;
-      const newCaret = atIndex + inserted.length;
-      textarea.setSelectionRange(newCaret, newCaret);
-      setSuggestions(null);
-      // the editor updates the text element on `input`
-      textarea.dispatchEvent(new Event("input"));
+  /** writes `@title` in place of what was typed after the `@` */
+  const insertMention = useCallback((title: string) => {
+    const current = suggestionsRef.current;
+    if (!current) {
+      return;
+    }
+    const { textarea, atIndex } = current;
+    const caret = textarea.selectionStart;
+    const after = textarea.value.slice(caret);
+    const inserted = `@${title}${/^\s/.test(after) ? "" : " "}`;
+    textarea.value = textarea.value.slice(0, atIndex) + inserted + after;
+    const newCaret = atIndex + inserted.length;
+    textarea.setSelectionRange(newCaret, newCaret);
+    setSuggestions(null);
+    // the editor updates the text element on `input`
+    textarea.dispatchEvent(new Event("input"));
+  }, []);
 
-      const elementId = api?.getAppState().editingTextElement?.id;
+  /** remembers the note picked, for the text being edited */
+  const rememberLink = useCallback(
+    (elementId: string | undefined, note: NoteLinkTarget) => {
       if (elementId) {
         const refs = pendingRefsRef.current.get(elementId) ?? [];
         pendingRefsRef.current.set(elementId, [
@@ -451,7 +491,41 @@ export const NoteLinkSuggestions = ({
         ]);
       }
     },
-    [api],
+    [],
+  );
+
+  const pick = useCallback(
+    (note: NoteLinkTarget) => {
+      insertMention(note.title);
+      rememberLink(api?.getAppState().editingTextElement?.id, note);
+    },
+    [api, insertMention, rememberLink],
+  );
+
+  /**
+   * "Criar nota": writes the link right away (the text keeps the focus),
+   * creates the note next to this one (in "Minhas notas" if this folder only
+   * holds daily notes) and links it once it exists
+   */
+  const create = useCallback(
+    (title: string) => {
+      const elementId = api?.getAppState().editingTextElement?.id;
+      insertMention(title);
+      const folderId =
+        noteLinkStore.getNotes().find((note) => note.id === currentNoteId)
+          ?.folderId ?? null;
+      notesApi
+        .create(title, folderId)
+        .catch(() => notesApi.create(title, null))
+        .then((note) => {
+          // the link is drawn as soon as the note is known (by its title);
+          // the note itself is remembered in the text once editing ends
+          noteLinkStore.setNotes([...noteLinkStore.getNotes(), note]);
+          rememberLink(elementId, note);
+        })
+        .catch((error) => console.error("Failed to create the note", error));
+    },
+    [api, currentNoteId, insertMention, rememberLink],
   );
 
   useEffect(() => {
@@ -484,7 +558,7 @@ export const NoteLinkSuggestions = ({
       if (!current || !getTextarea(event.target) || event.isComposing) {
         return;
       }
-      const count = current.notes.length;
+      const count = current.notes.length + (current.createTitle ? 1 : 0);
       if (event.key === "ArrowDown") {
         setSuggestions({
           ...current,
@@ -493,16 +567,24 @@ export const NoteLinkSuggestions = ({
       } else if (event.key === "ArrowUp") {
         setSuggestions({
           ...current,
-          activeIndex: (current.activeIndex - 1 + count) % count,
+          activeIndex:
+            current.activeIndex < 0
+              ? count - 1
+              : (current.activeIndex - 1 + count) % count,
         });
       } else if (
         (event.key === "Enter" || event.key === "Tab") &&
         !event.shiftKey &&
         !event.metaKey &&
         !event.ctrlKey &&
-        !event.altKey
+        !event.altKey &&
+        current.activeIndex >= 0
       ) {
-        pick(current.notes[current.activeIndex]);
+        if (current.activeIndex < current.notes.length) {
+          pick(current.notes[current.activeIndex]);
+        } else if (current.createTitle) {
+          create(current.createTitle);
+        }
       } else if (event.key === "Escape") {
         setSuggestions(null);
       } else {
@@ -531,7 +613,7 @@ export const NoteLinkSuggestions = ({
       window.removeEventListener("click", onCaretMove, { capture: true });
       window.removeEventListener("focusout", onFocusOut, { capture: true });
     };
-  }, [containerRef, update, pick]);
+  }, [containerRef, update, pick, create]);
 
   // stores the picked links in their text elements once editing ends
   useEffect(() => {
@@ -597,7 +679,9 @@ export const NoteLinkSuggestions = ({
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}
     >
-      <div className="note-link-suggestions__header">Link para a nota</div>
+      {!!suggestions.notes.length && (
+        <div className="note-link-suggestions__header">Link para a nota</div>
+      )}
       <ul ref={listRef} role="listbox" aria-label="Notas para linkar">
         {suggestions.notes.map((note, index) => (
           <li
@@ -623,11 +707,49 @@ export const NoteLinkSuggestions = ({
             </span>
           </li>
         ))}
+        {suggestions.createTitle && (
+          <li
+            data-index={suggestions.notes.length}
+            role="option"
+            aria-selected={suggestions.activeIndex === suggestions.notes.length}
+            className={clsx(
+              "note-link-suggestions__item note-link-suggestions__create",
+              {
+                "note-link-suggestions__item--active":
+                  suggestions.activeIndex === suggestions.notes.length,
+              },
+            )}
+            onPointerMove={() =>
+              suggestions.activeIndex !== suggestions.notes.length &&
+              setSuggestions({
+                ...suggestions,
+                activeIndex: suggestions.notes.length,
+              })
+            }
+            onClick={() => create(suggestions.createTitle!)}
+          >
+            <span className="note-link-suggestions__title">
+              {plusIcon}
+              Criar nota "{suggestions.createTitle}"
+            </span>
+          </li>
+        )}
       </ul>
       <div className="note-link-suggestions__footer">
-        <kbd>↑</kbd>
-        <kbd>↓</kbd> escolher · <kbd>Enter</kbd> linkar · <kbd>esc</kbd>{" "}
-        continuar digitando
+        {suggestions.activeIndex < 0 ? (
+          <>
+            <kbd>↓</kbd> escolher · <kbd>Enter</kbd> nova linha
+          </>
+        ) : (
+          <>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> escolher · <kbd>Enter</kbd>{" "}
+            {suggestions.activeIndex < suggestions.notes.length
+              ? "linkar"
+              : "criar"}{" "}
+            · <kbd>esc</kbd> fechar
+          </>
+        )}
       </div>
     </div>
   );

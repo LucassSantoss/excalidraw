@@ -21,6 +21,7 @@ import {
   describeFolderContent,
   findFolders,
   getSearchFolders,
+  normalizeForSearch,
 } from "./folderSearch";
 import {
   calendarIcon,
@@ -29,6 +30,7 @@ import {
   folderIcon,
   galleryIcon,
   pdfIcon,
+  plusIcon,
   starIcon,
   templateIcon,
 } from "./icons";
@@ -49,16 +51,20 @@ const prefersReducedMotion = () =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** a row of the list: today's note (found by "hoje" or "today", offered for
- * creation if missing), a folder, a note found by the search, or, in a folder
- * opened in the search, the way to open it in the gallery */
+ * creation if missing), a folder, a note found by the search, in a folder
+ * opened in the search, the way to open it in the gallery, or, last, a new
+ * note named after what was typed (when no note has that title) */
 type Item =
   | { type: "today"; date: Date; note: NoteSummary | null }
   | { type: "gallery"; folder: SearchFolder }
   | { type: "folder"; folder: SearchFolder }
-  | { type: "result"; result: SearchResult };
+  | { type: "result"; result: SearchResult }
+  | { type: "create"; title: string };
 
 const getItemKey = (item: Item) =>
-  item.type === "today"
+  item.type === "create"
+    ? "create"
+    : item.type === "today"
     ? "today"
     : item.type === "gallery"
     ? `gallery:${item.folder.id}`
@@ -83,7 +89,24 @@ const SECTION_TITLES: Record<Item["type"], string | null> = {
   gallery: null,
   folder: "Pastas",
   result: "Notas",
+  create: null,
 };
+
+/** the longest title a note created from the search gets */
+const MAX_CREATED_TITLE_LENGTH = 120;
+
+/**
+ * where a note created from the search goes: `folder`, unless it's
+ * "Notas Diárias" (daily notes only) or "Favoritas" (the note is starred in
+ * "Minhas notas" instead)
+ */
+const getCreateTarget = (folder: SearchFolder | undefined) => ({
+  folderId:
+    folder && folder.kind !== "daily" && folder.kind !== "favorites"
+      ? folder.id
+      : null,
+  isFavorite: folder?.kind === "favorites",
+});
 
 /**
  * Spotlight-like search across every note, by title and by the text written
@@ -95,11 +118,15 @@ const SECTION_TITLES: Record<Item["type"], string | null> = {
 export const QuickSearch = ({
   theme,
   initialQuery = "",
+  folderId = null,
   onOpenNote,
   onOpenFolder,
   onClose,
 }: {
   theme: "light" | "dark";
+  /** the gallery's folder: where a note created from the search goes (a
+   * folder opened in the search wins) */
+  folderId?: string | null;
   /** e.g. the title of a link pointing to several notes */
   initialQuery?: string;
   onOpenNote: (note: NoteSummary) => void;
@@ -119,6 +146,7 @@ export const QuickSearch = ({
   const scope = scopes[scopes.length - 1]?.folder ?? null;
   // every folder, read once (`null`: not yet)
   const foldersRef = useRef<Promise<SearchFolder[]> | null>(null);
+  const [searchFolders, setSearchFolders] = useState<SearchFolder[]>([]);
   // after going in or out of a folder: the rows slide in from that side, and
   // the folder left is picked again
   const transitionRef = useRef<{
@@ -167,7 +195,9 @@ export const QuickSearch = ({
       foldersRef.current = Promise.all([foldersApi.list(), notesApi.list()])
         .then(([folders, notes]) => {
           setFolderNames(getFolderPaths(folders));
-          return getSearchFolders(folders, notes);
+          const searchFolders = getSearchFolders(folders, notes);
+          setSearchFolders(searchFolders);
+          return searchFolders;
         })
         .catch((error) => {
           console.error("Failed to load the folders", error);
@@ -227,6 +257,17 @@ export const QuickSearch = ({
               .filter((result) => result.id !== today?.note?.id)
               .map((result): Item => ({ type: "result", result })),
           ];
+          // what was typed isn't the title of a note yet: offer to create it
+          const title = query.trim().slice(0, MAX_CREATED_TITLE_LENGTH);
+          if (
+            title &&
+            !results.some(
+              (result) =>
+                normalizeForSearch(result.title) === normalizeForSearch(title),
+            )
+          ) {
+            nextItems.push({ type: "create", title });
+          }
           setItems(nextItems);
           const activeKey = transitionRef.current?.activeKey;
           const activeIndex = activeKey
@@ -396,8 +437,34 @@ export const QuickSearch = ({
   };
 
   const [isCreatingDaily, setIsCreatingDaily] = useState(false);
+  const [isCreatingNote, setIsCreatingNote] = useState(false);
+
+  const createTargetFolder = searchFolders.find(
+    (folder) => folder.id === (scope?.id ?? folderId),
+  );
+
+  const createNote = async (title: string) => {
+    const folders = await loadFolders();
+    const target = getCreateTarget(
+      folders.find((folder) => folder.id === (scope?.id ?? folderId)),
+    );
+    const note = await notesApi.create(title, target.folderId);
+    return target.isFavorite ? notesApi.setFavorite(note.id, true) : note;
+  };
 
   const open = (item: Item | undefined) => {
+    if (item?.type === "create") {
+      if (!isCreatingNote) {
+        setIsCreatingNote(true);
+        createNote(item.title)
+          .then(openNote)
+          .catch((error) => {
+            console.error("Failed to create the note", error);
+            setIsCreatingNote(false);
+          });
+      }
+      return;
+    }
     if (item?.type === "result") {
       if (item.result.matchedIn === "attachment" && item.result.attachment) {
         // opens it at the card or PDF page where it was found
@@ -610,7 +677,16 @@ export const QuickSearch = ({
                     onPointerMove={() => setActiveIndex(index)}
                     onClick={() => open(item)}
                   >
-                    {item.type === "today" ? (
+                    {item.type === "create" ? (
+                      <CreateRow
+                        title={item.title}
+                        where={describeCreateTarget(
+                          createTargetFolder,
+                          folderNames,
+                        )}
+                        isCreating={isCreatingNote}
+                      />
+                    ) : item.type === "today" ? (
                       <TodayRow
                         date={item.date}
                         note={item.note}
@@ -645,6 +721,8 @@ export const QuickSearch = ({
               <kbd>Enter</kbd>{" "}
               {activeItem?.type === "folder" || activeItem?.type === "gallery"
                 ? "abrir na galeria"
+                : activeItem?.type === "create"
+                ? "criar"
                 : "abrir"}
             </span>
             {hasFolders && (
@@ -812,6 +890,46 @@ const GalleryRow = ({ folder }: { folder: SearchFolder }) => (
     <kbd className="quick-search__hint">
       {isDarwin ? "⌘ Enter" : "Ctrl+Enter"}
     </kbd>
+  </>
+);
+
+/** e.g. "em Faculdade › Criptografia", "em Minhas notas, com estrela" */
+const describeCreateTarget = (
+  folder: SearchFolder | undefined,
+  folderNames: Map<string, string>,
+) => {
+  const target = getCreateTarget(folder);
+  return target.folderId
+    ? `em ${folderNames.get(target.folderId) ?? folder?.name}`
+    : target.isFavorite
+    ? "em Minhas notas, com estrela"
+    : "em Minhas notas";
+};
+
+/** a new note named after what was typed */
+const CreateRow = ({
+  title,
+  where,
+  isCreating,
+}: {
+  title: string;
+  where: string;
+  isCreating: boolean;
+}) => (
+  <>
+    <span className="quick-search__thumbnail quick-search__thumbnail--icon quick-search__thumbnail--create">
+      {plusIcon}
+    </span>
+    <span className="quick-search__text">
+      <span className="quick-search__title">
+        {isCreating ? "Criando…" : `Criar nota "${title}"`}
+      </span>
+      <span className="quick-search__detail">
+        {folderIcon}
+        {where}
+      </span>
+    </span>
+    <span className="quick-search__badge">Nova</span>
   </>
 );
 

@@ -27,6 +27,14 @@ export type NoteSummary = {
   thumbnailVersion: number;
 };
 
+/** a note in the trash */
+export type TrashedNote = NoteSummary & {
+  /** when it went to the trash */
+  deletedAt: number;
+  /** a daily note's day (it gets it back when restored, if still free) */
+  deletedDailyDate: string | null;
+};
+
 export type SearchResult = NoteSummary & {
   /** where the query was found (`null`: no query, most recent notes) */
   matchedIn: "title" | "content" | "attachment" | null;
@@ -256,13 +264,25 @@ export const notesApi = {
       method: "PUT",
       body: JSON.stringify({ isFavorite }),
     }),
+  /** moves the note to the trash (see `trash`) */
   remove: (id: string) => request<void>(`/notes/${id}`, { method: "DELETE" }),
-  /** deletes all the given notes, or none if one doesn't exist */
+  /** moves all the given notes to the trash, or none if one doesn't exist */
   removeMany: (ids: readonly string[]) =>
     request<{ deleted: number }>("/notes", {
       method: "DELETE",
       body: JSON.stringify({ ids }),
     }),
+  /** the notes in the trash (30 days, then deleted for good), most
+   * recently deleted first */
+  trash: () => request<TrashedNote[]>("/notes/trash"),
+  /** takes a note out of the trash, back into its folder */
+  restore: (id: string) =>
+    request<NoteSummary>(`/notes/${id}/restore`, { method: "POST" }),
+  /** deletes a note of the trash for good */
+  removeForever: (id: string) =>
+    request<void>(`/notes/${id}/forever`, { method: "DELETE" }),
+  /** deletes every note of the trash for good */
+  emptyTrash: () => request<void>("/notes/trash", { method: "DELETE" }),
   thumbnailURL: (note: NoteSummary) =>
     `${API_URL}/notes/${note.id}/thumbnail?v=${note.thumbnailVersion}`,
 };

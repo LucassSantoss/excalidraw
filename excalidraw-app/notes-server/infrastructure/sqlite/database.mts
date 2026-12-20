@@ -160,6 +160,12 @@ export const openDatabase = (dbFile: string) => {
     db.exec(`ALTER TABLE notes ADD COLUMN thumbnail_version INTEGER NOT NULL
       DEFAULT 0`);
   }
+  if (!noteColumns.has("deleted_at")) {
+    // when the note went to the trash (NULL: not in it); a daily note's day
+    // is kept apart while it's there, so the day can have a new one
+    db.exec(`ALTER TABLE notes ADD COLUMN deleted_at INTEGER`);
+    db.exec(`ALTER TABLE notes ADD COLUMN deleted_daily_date TEXT`);
+  }
   if (!noteColumns.has("is_favorite")) {
     // 1 for notes starred in the gallery
     db.exec(`ALTER TABLE notes ADD COLUMN is_favorite INTEGER NOT NULL

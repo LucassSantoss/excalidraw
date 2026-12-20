@@ -18,6 +18,7 @@ import {
   parseIsFavorite,
   parseNoteIds,
   parseThumbnail,
+  TRASH_RETENTION_MS,
 } from "../domain/notes.mts";
 import { searchNotes } from "../domain/search.mts";
 
@@ -179,16 +180,73 @@ export const createNotesService = ({
     return find(id);
   };
 
-  /** deletes several notes at once: all of them, or none if one is missing */
+  /** deleted notes stay in the trash for 30 days, then go for good */
+  const purgeTrash = () =>
+    notes.deleteTrashedBefore(Date.now() - TRASH_RETENTION_MS);
+
+  /** moves a note to the trash */
+  const deleteNote = (id: string) => {
+    find(id);
+    notes.trash(id, Date.now());
+    purgeTrash();
+  };
+
+  /**
+   * moves several notes to the trash at once: all of them, or none if one is
+   * missing
+   */
   const deleteMany = (idsInput: unknown) => {
     const ids = parseNoteIds(idsInput);
     transaction(() => {
+      const now = Date.now();
       for (const id of ids) {
         find(id);
-        notes.delete(id);
+        notes.trash(id, now);
       }
     });
+    purgeTrash();
     return { deleted: ids.length };
+  };
+
+  const findTrashed = (id: string) => {
+    const note = notes.findTrashed(id);
+    if (!note) {
+      throw new NotFoundError("note not found in the trash");
+    }
+    return note;
+  };
+
+  /**
+   * takes a note out of the trash, back into its folder. A daily note gets
+   * its day back if no other note took it meanwhile (else it comes back as
+   * an ordinary note, in "Minhas notas")
+   */
+  const restore = (id: string) => {
+    const note = findTrashed(id);
+    transaction(() => {
+      const date = note.deletedDailyDate;
+      if (date && !notes.findIdByDailyDate(date)) {
+        const folderId =
+          (note.folderId && folders.find(note.folderId)?.id) ||
+          folders.findIdByKind(DAILY_FOLDER_KIND) ||
+          foldersService.create(DAILY_FOLDER_NAME, DAILY_FOLDER_KIND).id;
+        notes.restore(id, { folderId, dailyDate: date });
+        return;
+      }
+      const folder = note.folderId ? folders.find(note.folderId) : null;
+      notes.restore(id, {
+        folderId:
+          folder && folder.kind !== DAILY_FOLDER_KIND ? folder.id : null,
+        dailyDate: null,
+      });
+    });
+    return find(id);
+  };
+
+  /** deletes a note of the trash for good */
+  const deleteForever = (id: string) => {
+    findTrashed(id);
+    notes.delete(id);
   };
 
   /**
@@ -257,11 +315,17 @@ export const createNotesService = ({
     getOrCreateDaily,
     duplicate,
     update,
-    delete: (id: string) => {
-      find(id);
-      notes.delete(id);
-    },
+    delete: deleteNote,
     deleteMany,
+    listTrash: () => {
+      purgeTrash();
+      return notes.listTrashed();
+    },
+    restore,
+    deleteForever,
+    emptyTrash: () => {
+      notes.deleteAllTrashed();
+    },
     findThumbnail: (id: string) => {
       const thumbnail = notes.findThumbnail(id);
       if (!thumbnail) {

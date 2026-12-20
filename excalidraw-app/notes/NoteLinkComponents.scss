@@ -89,6 +89,33 @@
     white-space: nowrap;
   }
 
+  // "Criar nota": the last row, with a plus
+  &__create {
+    margin-top: 0.15rem;
+    color: var(--nls-text-muted);
+
+    .note-link-suggestions__title {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    svg {
+      flex: none;
+      width: 0.95rem;
+      height: 0.95rem;
+    }
+
+    &.note-link-suggestions__item--active {
+      color: var(--nls-text);
+    }
+  }
+
+  // only "Criar nota" (no header above it)
+  ul:first-child {
+    padding-top: 0.25rem;
+  }
+
   &__folder {
     flex-shrink: 0;
     max-width: 40%;

@@ -241,3 +241,35 @@ export const fitViewIcon = createIcon(
   </g>,
   tablerIconProps,
 );
+
+// "trash": the trash of deleted notes
+export const trashIcon = createIcon(
+  <g>
+    <path d="M4 7l16 0" />
+    <path d="M10 11l0 6" />
+    <path d="M14 11l0 6" />
+    <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
+    <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
+  </g>,
+  tablerIconProps,
+);
+
+// "restore": takes a note out of the trash
+export const restoreIcon = createIcon(
+  <g>
+    <path d="M3.06 13a9 9 0 1 0 .49 -4.087" />
+    <path d="M3 4.001v5h5" />
+    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  </g>,
+  tablerIconProps,
+);
+
+// "folder-symlink": moves notes to a folder
+export const folderMoveIcon = createIcon(
+  <g>
+    <path d="M3 21v-4a3 3 0 0 1 3 -3h5" />
+    <path d="M8 17l3 -3l-3 -3" />
+    <path d="M3 11v-5a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-5" />
+  </g>,
+  tablerIconProps,
+);

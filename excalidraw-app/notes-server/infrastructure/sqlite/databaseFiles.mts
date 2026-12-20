@@ -52,7 +52,11 @@ const getSummary = (db: DatabaseSync): DatabaseSummary => {
     (db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {
       count: number;
     })!.count;
-  return { noteCount: count("notes"), folderCount: count("folders") };
+  // the notes in the trash don't count (older databases have no trash)
+  const notes = getColumns(db, "notes").includes("deleted_at")
+    ? "notes WHERE deleted_at IS NULL"
+    : "notes";
+  return { noteCount: count(notes), folderCount: count("folders") };
 };
 
 const hasSQLiteHeader = (file: string) => {

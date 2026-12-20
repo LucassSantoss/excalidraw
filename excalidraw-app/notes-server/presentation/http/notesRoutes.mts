@@ -8,7 +8,7 @@ import {
 import type { RouteRequest } from "./http.mts";
 import type { NotesService } from "../../application/notesService.mts";
 
-/** `/api/notes`, `/api/notes/daily`, `/api/notes/graph`, `/api/notes/:id[/duplicate|/thumbnail|/backlinks]` */
+/** `/api/notes`, `/api/notes/daily`, `/api/notes/graph`, `/api/notes/trash`, `/api/notes/:id[/duplicate|/thumbnail|/backlinks|/restore|/forever]` */
 export const createNotesRoutes =
   (notes: NotesService) =>
   async ({ req, res, method, id, action }: RouteRequest) => {
@@ -19,6 +19,14 @@ export const createNotesRoutes =
         200,
         notes.search(query.get("q"), query.get("folder"), query.get("limit")),
       );
+    }
+    // the trash: what's in it, and emptying it
+    if (id === "trash" && !action && method === "GET") {
+      return sendJSON(res, 200, notes.listTrash());
+    }
+    if (id === "trash" && !action && method === "DELETE") {
+      notes.emptyTrash();
+      return sendNoContent(res);
     }
     if (id === "graph" && !action && method === "GET") {
       return sendJSON(res, 200, notes.graph());
@@ -55,6 +63,11 @@ export const createNotesRoutes =
         notes.delete(id);
         return sendNoContent(res);
       }
+    } else if (action === "restore" && method === "POST") {
+      return sendJSON(res, 200, notes.restore(id));
+    } else if (action === "forever" && method === "DELETE") {
+      notes.deleteForever(id);
+      return sendNoContent(res);
     } else if (action === "duplicate" && method === "POST") {
       return sendJSON(res, 201, notes.duplicate(id));
     } else if (action === "backlinks" && method === "GET") {

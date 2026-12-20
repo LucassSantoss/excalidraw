@@ -33,13 +33,17 @@ Não há autenticação: por padrão o servidor só aceita conexões da própria
 | --- | --- | --- | --- |
 | GET | `/api/notes` |  | resumos, do mais recente ao mais antigo |
 | POST | `/api/notes` | `{ title?, folderId? }` | 201, resumo da nota vazia |
-| DELETE | `/api/notes` | `{ ids: string[] }` | `{ deleted }`; apaga todas ou nenhuma |
+| DELETE | `/api/notes` | `{ ids: string[] }` | `{ deleted }`; manda todas para a lixeira, ou nenhuma |
 | GET | `/api/notes/search?q=&folder=&limit=` |  | até 30 resumos (ou até `limit`, no máximo 1000) com `matchedIn` (`title`, `content`, `attachment` ou `null`) e `snippet`; achado num cartão ou página de PDF, também `attachment` (`elementId`, `kind` `card` ou `pdf`, `name`, `page`); sem `q`, as notas mais recentes. Com `folder`, só as notas daquela pasta e das pastas dentro dela (`favoritas`: as notas com estrela); pasta que não existe: 404 |
 | GET | `/api/notes/daily?date=YYYY-MM-DD` |  | resumo da nota do dia, ou `null` se ainda não existe |
 | POST | `/api/notes/daily` | `{ date: "YYYY-MM-DD", title? }` | resumo da nota do dia, criada se preciso |
 | GET | `/api/notes/:id` |  | resumo com `elements`, `appState` e `files` |
 | PUT | `/api/notes/:id` | `{ title?, folderId?, isFavorite?, elements?, appState?, files?, thumbnail?, baseUpdatedAt? }` | resumo atualizado; 409 se a nota mudou desde `baseUpdatedAt` |
-| DELETE | `/api/notes/:id` |  | 204 |
+| DELETE | `/api/notes/:id` |  | 204; a nota vai para a lixeira (some das listas, da busca e do mapa) |
+| GET | `/api/notes/trash` |  | resumos das notas na lixeira, com `deletedAt` e `deletedDailyDate`; as com mais de 30 dias são apagadas de vez |
+| DELETE | `/api/notes/trash` |  | 204; esvazia a lixeira |
+| POST | `/api/notes/:id/restore` |  | resumo da nota de volta na pasta dela (a nota do dia volta a ser do dia, se ele estiver livre); 404 se não estiver na lixeira |
+| DELETE | `/api/notes/:id/forever` |  | 204; apaga de vez uma nota da lixeira; 404 se não estiver nela |
 | POST | `/api/notes/:id/duplicate` |  | 201, resumo da cópia |
 | GET | `/api/notes/graph` |  | `{ notes, links }`: o mapa das notas, todos os resumos (com `dailyDate`) e as ligações por `@` |
 | GET | `/api/notes/:id/backlinks` |  | resumos das notas que citam esta com `@`, com `dailyDate`, `mentions`, `snippet` e `ambiguous` |

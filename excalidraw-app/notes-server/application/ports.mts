@@ -7,7 +7,12 @@ import type { NoteWithMentionSources } from "../domain/backlinks.mts";
 import type { ColorDefaults } from "../domain/colorDefaults.mts";
 import type { Folder } from "../domain/folders.mts";
 import type { Library } from "../domain/library.mts";
-import type { Note, NoteFile, NoteSummary } from "../domain/notes.mts";
+import type {
+  Note,
+  NoteFile,
+  NoteSummary,
+  TrashedNote,
+} from "../domain/notes.mts";
 import type { SearchableNote } from "../domain/search.mts";
 
 export interface NotesRepository {
@@ -46,7 +51,26 @@ export interface NotesRepository {
   /** files the note already has are kept as they are */
   addFiles(id: string, files: NoteFile[]): void;
   removeFilesExcept(id: string, keptFileIds: Set<unknown>): void;
+  /** deletes the note for good (in the trash or not) */
   delete(id: string): void;
+  /**
+   * moves the note to the trash: it's left out of everything else (`find`
+   * and the lists), and a daily note frees its day
+   */
+  trash(id: string, now: number): void;
+  /** the notes in the trash, most recently deleted first */
+  listTrashed(): TrashedNote[];
+  /** `null` if the note doesn't exist or isn't in the trash */
+  findTrashed(id: string): TrashedNote | null;
+  /** takes the note out of the trash, into `folderId` */
+  restore(
+    id: string,
+    to: { folderId: string | null; dailyDate: string | null },
+  ): void;
+  /** deletes for good the notes that went to the trash before `time` */
+  deleteTrashedBefore(time: number): void;
+  /** empties the trash */
+  deleteAllTrashed(): void;
   /** doesn't bump `updatedAt` (the scene didn't change) */
   saveThumbnail(id: string, thumbnail: Uint8Array | null): void;
   /** every note, with the text written in its drawing */

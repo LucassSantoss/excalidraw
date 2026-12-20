@@ -26,6 +26,11 @@ type NoteRow = {
   thumbnail_version: number;
 };
 
+type TrashedNoteRow = NoteRow & {
+  deleted_at: number;
+  deleted_daily_date: string | null;
+};
+
 type NoteSceneRow = NoteRow & { elements: string; app_state: string };
 
 type FileRow = { id: string; data: string };
@@ -56,15 +61,45 @@ const UPDATE_COLUMNS = {
 } as const;
 
 export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
+  // notes in the trash (`deleted_at` set) are left out of everything but
+  // the trash's own queries
   const list = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS} FROM notes ORDER BY updated_at DESC`,
+    `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE deleted_at IS NULL
+     ORDER BY updated_at DESC`,
   );
-  const find = db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM notes WHERE id = ?`);
+  const find = db.prepare(
+    `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE id = ? AND deleted_at IS NULL`,
+  );
   const findWithScene = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, elements, app_state FROM notes WHERE id = ?`,
+    `SELECT ${SUMMARY_COLUMNS}, elements, app_state FROM notes
+     WHERE id = ? AND deleted_at IS NULL`,
   );
   const findIdByDailyDate = db.prepare(
     `SELECT id FROM notes WHERE daily_date = ?`,
+  );
+  const listTrashed = db.prepare(
+    `SELECT ${SUMMARY_COLUMNS}, deleted_at, deleted_daily_date FROM notes
+     WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
+  );
+  const findTrashed = db.prepare(
+    `SELECT ${SUMMARY_COLUMNS}, deleted_at, deleted_daily_date FROM notes
+     WHERE id = ? AND deleted_at IS NOT NULL`,
+  );
+  const trash = db.prepare(
+    `UPDATE notes SET deleted_at = ?, deleted_daily_date = daily_date,
+       daily_date = NULL
+     WHERE id = ? AND deleted_at IS NULL`,
+  );
+  const restore = db.prepare(
+    `UPDATE notes SET deleted_at = NULL, deleted_daily_date = NULL,
+       daily_date = ?, folder_id = ?
+     WHERE id = ?`,
+  );
+  const deleteTrashedBefore = db.prepare(
+    `DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?`,
+  );
+  const deleteAllTrashed = db.prepare(
+    `DELETE FROM notes WHERE deleted_at IS NOT NULL`,
   );
   const insert = db.prepare(
     `INSERT INTO notes (id, title, elements, app_state, thumbnail, folder_id,
@@ -106,10 +141,12 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
   const deleteNote = db.prepare(`DELETE FROM notes WHERE id = ?`);
   const findThumbnail = db.prepare(`SELECT thumbnail FROM notes WHERE id = ?`);
   const listSearchable = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, content_text, attachment_texts FROM notes`,
+    `SELECT ${SUMMARY_COLUMNS}, content_text, attachment_texts FROM notes
+     WHERE deleted_at IS NULL`,
   );
   const listMentionSources = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, mention_sources FROM notes`,
+    `SELECT ${SUMMARY_COLUMNS}, mention_sources FROM notes
+     WHERE deleted_at IS NULL`,
   );
   const saveThumbnail = db.prepare(
     `UPDATE notes SET thumbnail = ?, thumbnail_stale = 0,
@@ -207,6 +244,34 @@ export const createNotesRepository = (db: DatabaseSync): NotesRepository => {
     },
     delete: (id) => {
       deleteNote.run(id);
+    },
+    trash: (id, now) => {
+      trash.run(now, id);
+    },
+    listTrashed: () =>
+      (listTrashed.all() as TrashedNoteRow[]).map((row) => ({
+        ...toNoteSummary(row),
+        deletedAt: row.deleted_at,
+        deletedDailyDate: row.deleted_daily_date,
+      })),
+    findTrashed: (id) => {
+      const row = findTrashed.get(id) as TrashedNoteRow | undefined;
+      return row
+        ? {
+            ...toNoteSummary(row),
+            deletedAt: row.deleted_at,
+            deletedDailyDate: row.deleted_daily_date,
+          }
+        : null;
+    },
+    restore: (id, { folderId, dailyDate }) => {
+      restore.run(dailyDate, folderId, id);
+    },
+    deleteTrashedBefore: (time) => {
+      deleteTrashedBefore.run(time);
+    },
+    deleteAllTrashed: () => {
+      deleteAllTrashed.run();
     },
     saveThumbnail: (id, thumbnail) => {
       saveThumbnail.run(thumbnail, id);

@@ -578,6 +578,168 @@ describe("notes API: deleting several notes", () => {
   });
 });
 
+describe("notes API: trash", () => {
+  const listTitles = async () =>
+    (await request("GET", "/api/notes")).body.map(
+      (note: { title: string }) => note.title,
+    );
+  const trashTitles = async () =>
+    (await request("GET", "/api/notes/trash")).body.map(
+      (note: { title: string }) => note.title,
+    );
+
+  it("keeps deleted notes in the trash, out of everything else", async () => {
+    const folder = await createFolder("Trabalho");
+    const note = await createNote({ title: "Plano", folderId: folder.id });
+    await request("PUT", `/api/notes/${note.id}`, {
+      elements: [{ id: "t", type: "text", text: "segredo @Outra" }],
+    });
+    const other = await createNote({ title: "Outra" });
+
+    expect((await request("DELETE", `/api/notes/${note.id}`)).status).toBe(204);
+
+    const trash = (await request("GET", "/api/notes/trash")).body;
+    expect(trash).toMatchObject([
+      {
+        id: note.id,
+        title: "Plano",
+        folderId: folder.id,
+        deletedAt: expect.any(Number),
+        deletedDailyDate: null,
+      },
+    ]);
+    expect((await request("GET", "/api/notes")).body).toMatchObject([
+      { title: "Outra" },
+    ]);
+    expect((await request("GET", `/api/notes/${note.id}`)).status).toBe(404);
+    expect((await request("GET", "/api/notes/search?q=segredo")).body).toEqual(
+      [],
+    );
+    expect(
+      (await request("GET", `/api/notes/${other.id}/backlinks`)).body,
+    ).toEqual([]);
+    expect((await request("GET", "/api/folders")).body).toMatchObject([
+      { id: folder.id, noteCount: 0 },
+    ]);
+    // already in the trash
+    expect((await request("DELETE", `/api/notes/${note.id}`)).status).toBe(404);
+  });
+
+  it("puts several deleted notes in the trash", async () => {
+    const a = await createNote({ title: "A" });
+    const b = await createNote({ title: "B" });
+    await request("DELETE", "/api/notes", { ids: [a.id, b.id] });
+    expect((await trashTitles()).sort()).toEqual(["A", "B"]);
+  });
+
+  it("restores a note into its folder", async () => {
+    const folder = await createFolder("Trabalho");
+    const note = await createNote({ title: "Plano", folderId: folder.id });
+    await request("DELETE", `/api/notes/${note.id}`);
+
+    const restored = await request("POST", `/api/notes/${note.id}/restore`);
+    expect(restored).toMatchObject({
+      status: 200,
+      body: { id: note.id, title: "Plano", folderId: folder.id },
+    });
+    expect(await trashTitles()).toEqual([]);
+    expect(await listTitles()).toEqual(["Plano"]);
+    expect(
+      (await request("POST", `/api/notes/${note.id}/restore`)).status,
+    ).toBe(404);
+  });
+
+  it("restores into the folder above when its folder was deleted", async () => {
+    const work = await createFolder("Trabalho");
+    const clients = (
+      await request("POST", "/api/folders", {
+        name: "Clientes",
+        parentId: work.id,
+      })
+    ).body;
+    const note = await createNote({ title: "Plano", folderId: clients.id });
+    await request("DELETE", `/api/notes/${note.id}`);
+    await request("DELETE", `/api/folders/${clients.id}`);
+
+    expect(
+      (await request("POST", `/api/notes/${note.id}/restore`)).body,
+    ).toMatchObject({ folderId: work.id });
+  });
+
+  it("gives a daily note its day back, unless the day has a new note", async () => {
+    const first = (
+      await request("POST", "/api/notes/daily", { date: "2026-03-04" })
+    ).body;
+    await request("DELETE", `/api/notes/${first.id}`);
+    expect((await request("GET", "/api/notes/trash")).body[0]).toMatchObject({
+      isDaily: false,
+      deletedDailyDate: "2026-03-04",
+    });
+
+    // the day is free again
+    expect(
+      (await request("GET", "/api/notes/daily?date=2026-03-04")).body,
+    ).toBeNull();
+    expect(
+      (await request("POST", `/api/notes/${first.id}/restore`)).body,
+    ).toMatchObject({ isDaily: true, folderId: first.folderId });
+
+    // deleted again, and the day gets a new note meanwhile
+    await request("DELETE", `/api/notes/${first.id}`);
+    const second = (
+      await request("POST", "/api/notes/daily", { date: "2026-03-04" })
+    ).body;
+    expect(second.id).not.toBe(first.id);
+    expect(
+      (await request("POST", `/api/notes/${first.id}/restore`)).body,
+    ).toMatchObject({ isDaily: false, folderId: null });
+    expect(
+      (await request("GET", "/api/notes/daily?date=2026-03-04")).body.id,
+    ).toBe(second.id);
+  });
+
+  it("deletes a note for good, or the whole trash", async () => {
+    const a = await createNote({ title: "A" });
+    const b = await createNote({ title: "B" });
+    const c = await createNote({ title: "C" });
+    await request("DELETE", "/api/notes", { ids: [a.id, b.id, c.id] });
+
+    // only a note in the trash
+    const live = await createNote({ title: "D" });
+    expect(
+      (await request("DELETE", `/api/notes/${live.id}/forever`)).status,
+    ).toBe(404);
+
+    expect((await request("DELETE", `/api/notes/${a.id}/forever`)).status).toBe(
+      204,
+    );
+    expect((await trashTitles()).sort()).toEqual(["B", "C"]);
+    expect((await request("POST", `/api/notes/${a.id}/restore`)).status).toBe(
+      404,
+    );
+
+    expect((await request("DELETE", "/api/notes/trash")).status).toBe(204);
+    expect(await trashTitles()).toEqual([]);
+    expect(await listTitles()).toEqual(["D"]);
+  });
+
+  it("deletes for good the notes in the trash for more than 30 days", async () => {
+    const old = await createNote({ title: "Antiga" });
+    const recent = await createNote({ title: "Recente" });
+    await request("DELETE", "/api/notes", { ids: [old.id, recent.id] });
+    await stopServer();
+    const db = new DatabaseSync(dbFile);
+    db.prepare("UPDATE notes SET deleted_at = ? WHERE id = ?").run(
+      Date.now() - 31 * 24 * 60 * 60 * 1000,
+      old.id,
+    );
+    db.close();
+    await startServer();
+
+    expect(await trashTitles()).toEqual(["Recente"]);
+  });
+});
+
 describe("notes API: folders", () => {
   it("creates, lists, renames and deletes folders", async () => {
     const created = await request("POST", "/api/folders", { name: "  zeta " });
@@ -1137,9 +1299,10 @@ describe("notes API: exporting and importing the database", () => {
       /^notes-antes-da-importacao_.+\.db$/,
     );
     const backup = new DatabaseSync(backupFile, { readOnly: true });
-    expect(backup.prepare("SELECT title FROM notes").all()).toEqual([
-      { title: "Local" },
-    ]);
+    // (the note deleted meanwhile is there too, in the trash)
+    expect(
+      backup.prepare("SELECT title FROM notes WHERE deleted_at IS NULL").all(),
+    ).toEqual([{ title: "Local" }]);
     backup.close();
   });
 

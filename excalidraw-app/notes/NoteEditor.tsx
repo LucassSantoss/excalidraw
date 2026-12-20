@@ -10,7 +10,6 @@ import {
 } from "@excalidraw/excalidraw";
 import { isLocalLink } from "@excalidraw/common";
 import { clearAppStateForLocalStorage } from "@excalidraw/excalidraw/appState";
-import { searchIcon } from "@excalidraw/excalidraw/components/icons";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -57,7 +56,7 @@ import {
 import { TEMPLATE_DATE_PLACEHOLDER } from "./noteTemplates";
 import { usePromptDialog } from "./PromptDialog";
 
-import { formatShortcut, useSearchShortcut } from "./searchShortcut";
+import { useSearchShortcut } from "./searchShortcut";
 import { openInBrowser, toWebUrl } from "./textUrls";
 import { renderThumbnail } from "./thumbnail";
 
@@ -886,26 +885,6 @@ export const NoteEditor = ({
             </span>
             <div className="note-editor__group">
               <HistoryButtons className="note-editor__button" />
-            </div>
-            <div className="note-editor__group">
-              <button
-                type="button"
-                className="note-editor__button"
-                onClick={() => onOpenSearch()}
-                title={`Buscar notas (${formatShortcut(searchShortcut)})`}
-                aria-label="Buscar notas"
-              >
-                {searchIcon}
-              </button>
-              <button
-                type="button"
-                className="note-editor__button"
-                onClick={() => setIsMapOpen(true)}
-                title="Mapa das notas: esta nota e as que se ligam a ela pelos @"
-                aria-label="Mapa das notas"
-              >
-                {notesMapIcon}
-              </button>
             </div>
             <button
               type="button"
