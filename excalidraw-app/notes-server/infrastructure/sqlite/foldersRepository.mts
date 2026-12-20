@@ -26,14 +26,16 @@ export const createFoldersRepository = (
 ): FoldersRepository => {
   const list = db.prepare(
     `SELECT f.id, f.name, f.kind, f.parent_id, f.created_at, COUNT(n.id) AS note_count
-     FROM folders f LEFT JOIN notes n ON n.folder_id = f.id
+     FROM folders f
+       LEFT JOIN notes n ON n.folder_id = f.id AND n.deleted_at IS NULL
      GROUP BY f.id
      -- app-managed folders first, then alphabetically
      ORDER BY f.kind IS NULL, f.name COLLATE NOCASE`,
   );
   const find = db.prepare(
     `SELECT f.id, f.name, f.kind, f.parent_id, f.created_at,
-       (SELECT COUNT(*) FROM notes n WHERE n.folder_id = f.id) AS note_count
+       (SELECT COUNT(*) FROM notes n
+        WHERE n.folder_id = f.id AND n.deleted_at IS NULL) AS note_count
      FROM folders f WHERE f.id = ?`,
   );
   const findIdByKind = db.prepare(`SELECT id FROM folders WHERE kind = ?`);

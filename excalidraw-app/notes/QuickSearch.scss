@@ -286,6 +286,13 @@
     }
   }
 
+  // "Criar nota": a dashed page with a plus
+  &__thumbnail--create {
+    border: 1.5px dashed var(--qs-text-muted);
+    background: transparent;
+    box-shadow: none;
+  }
+
   // a small folder, its most recent notes peeking out of it
   &__folder-tile {
     position: relative;

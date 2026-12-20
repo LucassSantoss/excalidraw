@@ -6,7 +6,6 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import { FONT_FAMILY } from "@excalidraw/common";
-import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -112,7 +111,7 @@ const cardAt = (
 
 /**
  * PDFs and Markdown files dropped on a note, and formatted text cards: the
- * "Texto" button next to the toolbar and the M key make one, double click
+ * Markdown button next to the toolbar and the M key make one, double click
  * (or Enter) edits it, and the boxes of its checklist are clicked to check
  * them. All in the app: to the editor a card is just an image.
  */
@@ -673,7 +672,8 @@ export const NoteAttachments = ({
   );
 };
 
-/** the "Texto" button, against the left side of the editor's toolbar */
+/** the formatted text button (Markdown icon), against the left side of the
+ * editor's toolbar */
 const FormattedTextButton = ({
   api,
   containerRef,
@@ -687,7 +687,6 @@ const FormattedTextButton = ({
     right: number;
     top: number;
     height: number;
-    compact: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -716,7 +715,6 @@ const FormattedTextButton = ({
               right: window.innerWidth - rect.left + 8,
               top: rect.top,
               height: rect.height,
-              compact: room < 84,
             };
       setPlace((current) =>
         JSON.stringify(current) === JSON.stringify(next) ? current : next,
@@ -755,21 +753,18 @@ const FormattedTextButton = ({
   return createPortal(
     <button
       type="button"
-      className={clsx("fcard-button", {
-        "fcard-button--compact": place.compact,
-      })}
+      className="fcard-button"
       style={{
         right: place.right,
         top: place.top,
         height: place.height,
-        minWidth: place.height,
+        width: place.height,
       }}
       title={`Texto formatado (${FORMATTED_CARD_KEY.toUpperCase()})`}
       aria-label="Texto formatado"
       onClick={onClick}
     >
       {formattedTextIcon}
-      <span>Texto</span>
     </button>,
     root,
   );

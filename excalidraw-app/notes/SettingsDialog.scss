@@ -221,3 +221,187 @@
     user-select: all;
   }
 }
+
+// how many notes the trash holds, on its button
+.notes-settings__count {
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--notes-fill, var(--notes-border));
+  color: var(--notes-text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+// the trash, inside the settings
+.notes-trash {
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+
+    svg {
+      width: 1.25rem;
+      height: 1.25rem;
+      color: var(--notes-text-muted);
+    }
+  }
+
+  &__empty {
+    margin: 1.25rem 0 0.5rem !important;
+    text-align: center;
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: min(26rem, 55vh);
+    margin: 1rem 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem;
+    border: 1px solid var(--notes-border);
+    border-radius: 0.625rem;
+    background: var(--notes-bg);
+    transition: opacity 0.15s;
+
+    &--busy {
+      opacity: 0.5;
+    }
+  }
+
+  // the note's thumbnail, light like in the gallery
+  &__thumbnail {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 4rem;
+    height: 3rem;
+    overflow: hidden;
+    border: 1px solid var(--notes-border);
+    border-radius: 0.375rem;
+    background: var(--notes-thumbnail-bg, #f1f1f4);
+    color: #9a9aa5;
+    font-size: 0.7rem;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+
+  &__meta {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__title {
+    overflow: hidden;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+
+    &--untitled {
+      color: var(--notes-text-muted);
+      font-style: italic;
+    }
+  }
+
+  &__detail {
+    overflow: hidden;
+    color: var(--notes-text-muted);
+    font-size: 0.78rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+
+    // when it was deleted and how long it stays: wraps rather than losing
+    // the days left
+    &--when {
+      white-space: normal;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    flex: none;
+    gap: 0.375rem;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      height: 2rem;
+      padding: 0 0.7rem;
+      border: 1px solid var(--notes-border);
+      border-radius: 0.5rem;
+      background: var(--notes-surface);
+      font-size: 0.85rem;
+      font-weight: 600;
+
+      svg {
+        width: 1rem;
+        height: 1rem;
+      }
+
+      &:hover:not(:disabled) {
+        border-color: var(--notes-primary);
+        color: var(--notes-primary);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: progress;
+      }
+    }
+  }
+
+  &__actions &__icon-button {
+    width: 2rem;
+    padding: 0;
+    justify-content: center;
+
+    &:hover:not(:disabled) {
+      border-color: var(--notes-danger);
+      color: var(--notes-danger);
+    }
+  }
+
+  &__actions &__danger {
+    border-color: var(--notes-danger);
+    background: var(--notes-danger);
+    color: #fff !important;
+
+    &:hover:not(:disabled) {
+      border-color: var(--notes-danger);
+      color: #fff;
+      filter: brightness(0.92);
+    }
+  }
+
+  // "Esvaziar lixeira" at the left of the dialog's buttons
+  .notes-dialog__actions {
+    align-items: center;
+  }
+
+  &__empty-button {
+    margin-right: auto;
+    color: var(--notes-danger) !important;
+  }
+
+  &__question {
+    margin-right: auto;
+    font-weight: 600;
+  }
+}

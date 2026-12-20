@@ -47,6 +47,8 @@ import {
   useSearchShortcut,
 } from "./searchShortcut";
 
+import { TrashSection, TrashView } from "./TrashView";
+
 import "./SettingsDialog.scss";
 
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
@@ -627,6 +629,7 @@ const NavigationShortcutsSection = ({
 
 type View =
   | { type: "main" }
+  | { type: "trash" }
   | {
       type: "confirm";
       file: File;
@@ -646,12 +649,15 @@ export const SettingsDialog = ({
   templates = [],
   onClose,
   onImported,
+  onRestored,
 }: {
   /** the notes of "Modelos", for the daily note's template */
   templates?: readonly NoteSummary[];
   onClose: () => void;
   /** the notes were replaced: refresh what's shown */
   onImported: () => void;
+  /** a note came back from the trash: refresh what's shown */
+  onRestored?: () => void;
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -722,8 +728,13 @@ export const SettingsDialog = ({
       className="notes-dialog notes-settings"
       aria-label="Configurações"
       onCancel={(event) => {
-        // Escape: let React unmount the dialog instead of the browser
+        // Escape: let React unmount the dialog instead of the browser (in
+        // the trash, it goes back to the settings)
         event.preventDefault();
+        if (view.type === "trash") {
+          setView({ type: "main" });
+          return;
+        }
         close();
       }}
       onClick={(event) => {
@@ -750,6 +761,7 @@ export const SettingsDialog = ({
             message={shortcutMessage}
             onMessage={setShortcutMessage}
           />
+          <TrashSection onOpen={() => setView({ type: "trash" })} />
           <section className="notes-settings__section">
             <h3>Backup das notas</h3>
             <p>
@@ -812,6 +824,13 @@ export const SettingsDialog = ({
             </button>
           </div>
         </>
+      )}
+
+      {view.type === "trash" && (
+        <TrashView
+          onBack={() => setView({ type: "main" })}
+          onChanged={() => onRestored?.()}
+        />
       )}
 
       {view.type === "confirm" && (

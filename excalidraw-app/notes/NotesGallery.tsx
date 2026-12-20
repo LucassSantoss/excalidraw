@@ -28,7 +28,9 @@ import {
   checkIcon,
   chevronRightIcon,
   folderIcon,
+  folderMoveIcon,
   folderPlusIcon,
+  homeIcon,
   notesMapIcon,
   settingsIcon,
   starIcon,
@@ -105,10 +107,16 @@ const useMediaQuery = (query: string) =>
  * the parent only, then none.
  */
 const usePathRoom = () => {
-  const isMedium = useMediaQuery("(max-width: 1200px)");
+  const isMedium = useMediaQuery("(max-width: 1440px)");
   const isNarrow = useMediaQuery("(max-width: 1000px)");
   return isNarrow ? 0 : isMedium ? 1 : 2;
 };
+/** where deleted notes go, said when deleting */
+const TRASH_MESSAGE =
+  "Ela vai para a lixeira, nas Configurações, e pode ser restaurada por 30 dias.";
+const TRASH_MESSAGE_MANY =
+  "Elas vão para a lixeira, nas Configurações, e podem ser restauradas por 30 dias.";
+
 /** the gallery's search shows every note it finds */
 const SEARCH_LIMIT = 1000;
 /** how long after the last key the search runs */
@@ -922,7 +930,7 @@ export const NotesGallery = ({
   const deleteNote = async (note: NoteSummary) => {
     const confirmed = await confirm({
       title: `Excluir "${note.title || UNTITLED}"?`,
-      message: "Essa ação não pode ser desfeita.",
+      message: TRASH_MESSAGE,
       confirmLabel: "Excluir",
       danger: true,
     });
@@ -1587,7 +1595,7 @@ export const NotesGallery = ({
         ids.length === 1
           ? `Excluir "${selectedNotes[0].title || UNTITLED}"?`
           : `Excluir ${pluralizeNotes(ids.length)}?`,
-      message: "Essa ação não pode ser desfeita.",
+      message: ids.length === 1 ? TRASH_MESSAGE : TRASH_MESSAGE_MANY,
       confirmLabel: ids.length === 1 ? "Excluir" : "Excluir todas",
       danger: true,
     });
@@ -1597,19 +1605,104 @@ export const NotesGallery = ({
     }
   };
 
-  // Escape clears the selection (unless a dialog is open: it closes it)
+  /** stars every selected note, or unstars them when all are starred */
+  const areAllSelectedFavorite =
+    isSelecting && selectedNotes.every((note) => note.isFavorite);
+  const toggleSelectedFavorite = () => {
+    const isFavorite = !areAllSelectedFavorite;
+    const ids = new Set(
+      selectedNotes
+        .filter((note) => note.isFavorite !== isFavorite)
+        .map((note) => note.id),
+    );
+    // optimistic, so the stars change right away
+    setNotes(
+      (notes) =>
+        notes?.map((note) =>
+          ids.has(note.id) ? { ...note, isFavorite } : note,
+        ) ?? null,
+    );
+    // in "Favoritas", unstarred notes leave the view: so does the selection
+    if (isFavoritesView && !isFavorite) {
+      clearSelection();
+    }
+    run(() =>
+      Promise.all([...ids].map((id) => notesApi.setFavorite(id, isFavorite))),
+    );
+  };
+
+  /** where the selected notes can go: "Minhas notas" and the folders (as
+   * a tree), but "Favoritas" (that's the star) and the ones none of them
+   * can go to */
+  const moveTargets = useMemo(() => {
+    const targets: { folder: Folder | null; depth: number }[] = [
+      { folder: null, depth: 0 },
+    ];
+    const addChildren = (parentId: string | null, depth: number) => {
+      folders
+        .filter(
+          (folder) =>
+            folder.parentId === parentId && folder.kind !== "favorites",
+        )
+        .forEach((folder) => {
+          targets.push({ folder, depth });
+          addChildren(folder.id, depth + 1);
+        });
+    };
+    addChildren(null, 0);
+    return targets.filter(({ folder }) =>
+      selectedNotes.some((note) => canMoveNoteTo(note, folder)),
+    );
+  }, [folders, selectedNotes]);
+  const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!isSelecting) {
+      setIsMoveMenuOpen(false);
+    }
+  }, [isSelecting]);
+
+  /** moves the selected notes (those that can go there) into a folder */
+  const moveSelectedNotes = (targetFolderId: string | null) => {
+    setIsMoveMenuOpen(false);
+    const target = findFolder(targetFolderId);
+    const moving = selectedNotes.filter(
+      (note) => note.folderId !== targetFolderId && canMoveNoteTo(note, target),
+    );
+    if (!moving.length) {
+      return;
+    }
+    const ids = new Set(moving.map((note) => note.id));
+    clearSelection();
+    // optimistic, so the cards leave the current view right away
+    setNotes(
+      (notes) =>
+        notes?.map((note) =>
+          ids.has(note.id) ? { ...note, folderId: targetFolderId } : note,
+        ) ?? null,
+    );
+    run(() =>
+      Promise.all([...ids].map((id) => notesApi.move(id, targetFolderId))),
+    );
+  };
+
+  // Escape closes the "Mover para" menu, then clears the selection (unless
+  // a dialog is open: it closes it)
   useEffect(() => {
     if (!isSelecting || dialog || isSettingsOpen) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        clearSelection();
+        if (isMoveMenuOpen) {
+          setIsMoveMenuOpen(false);
+        } else {
+          clearSelection();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isSelecting, dialog, isSettingsOpen, clearSelection]);
+  }, [isSelecting, dialog, isSettingsOpen, clearSelection, isMoveMenuOpen]);
 
   /** what dropping the note or folder there does, shown on the pill */
   const getGhostHint = () => {
@@ -2070,6 +2163,72 @@ export const NotesGallery = ({
           </button>
           <button
             type="button"
+            className="notes-gallery__selection-button"
+            onClick={toggleSelectedFavorite}
+            title={
+              areAllSelectedFavorite
+                ? "Tira a estrela das notas selecionadas"
+                : "Põe estrela nas notas selecionadas"
+            }
+          >
+            {starIcon}
+            {areAllSelectedFavorite ? "Desfavoritar" : "Favoritar"}
+          </button>
+          <div className="notes-gallery__move">
+            <button
+              type="button"
+              className={clsx("notes-gallery__selection-button", {
+                "notes-gallery__selection-button--open": isMoveMenuOpen,
+              })}
+              aria-haspopup="menu"
+              aria-expanded={isMoveMenuOpen}
+              onClick={() => setIsMoveMenuOpen((open) => !open)}
+            >
+              {folderMoveIcon}
+              Mover para…
+            </button>
+            {isMoveMenuOpen && (
+              <>
+                <div
+                  className="notes-gallery__move-backdrop"
+                  onClick={() => setIsMoveMenuOpen(false)}
+                />
+                <div
+                  className="notes-gallery__move-menu"
+                  role="menu"
+                  aria-label="Mover para"
+                >
+                  <div className="notes-gallery__move-heading">
+                    Mover {pluralizeNotes(selectedNotes.length)} para
+                  </div>
+                  {moveTargets.map(({ folder, depth }) => {
+                    const isCurrent =
+                      (folder?.id ?? null) === currentFolderId &&
+                      !isFavoritesView;
+                    return (
+                      <button
+                        key={folder?.id ?? "root"}
+                        type="button"
+                        role="menuitem"
+                        className="notes-gallery__move-item"
+                        style={{ paddingLeft: `${0.75 + depth * 1.1}rem` }}
+                        disabled={isCurrent}
+                        onClick={() => moveSelectedNotes(folder?.id ?? null)}
+                      >
+                        {folder ? getFolderIcon(folder) : homeIcon}
+                        <span>{folder ? folder.name : "Minhas notas"}</span>
+                        {isCurrent && (
+                          <span className="notes-gallery__move-here">aqui</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
             className="notes-gallery__selection-button notes-gallery__selection-button--danger"
             onClick={deleteSelectedNotes}
           >
@@ -2130,6 +2289,7 @@ export const NotesGallery = ({
             clearSelection();
             refresh();
           }}
+          onRestored={refresh}
         />
       )}
     </div>

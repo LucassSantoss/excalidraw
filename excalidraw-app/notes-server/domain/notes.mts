@@ -22,6 +22,16 @@ export type NoteSummary = {
   thumbnailVersion: number;
 };
 
+/** a note in the trash */
+export type TrashedNote = NoteSummary & {
+  deletedAt: number;
+  /** the day of a daily note (it gets it back when restored, if still free) */
+  deletedDailyDate: string | null;
+};
+
+/** how long deleted notes stay in the trash before being deleted for good */
+export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** an image of the scene (`BinaryFileData`), stored apart from the elements */
 export type NoteFile = { id: string };
 

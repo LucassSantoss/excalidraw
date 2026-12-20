@@ -65,6 +65,27 @@
     }
   }
 
+  // narrow windows: the title gets narrower and the save status turns into
+  // a dot (its words show on hover), so the bar fits down to the app's
+  // smallest window (640px)
+  @media (max-width: 1000px) {
+    .note-editor__title {
+      min-width: 6.5rem;
+      max-width: 26vw;
+    }
+
+    .note-editor__status {
+      width: 0.5rem;
+      height: 0.5rem;
+      min-width: 0;
+      overflow: hidden;
+      border-radius: 50%;
+      background: currentColor;
+      font-size: 0;
+      opacity: 0.7;
+    }
+  }
+
   // ← and → together, like the editor's undo and redo
   .note-editor__group {
     display: flex;

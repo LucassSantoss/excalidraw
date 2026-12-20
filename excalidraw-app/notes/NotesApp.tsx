@@ -178,9 +178,11 @@ const useBackAndForwardShortcuts = () => {
   }, []);
 };
 
-// notes open within their folder, so closing them goes back to it
-const openNote = (note: { id: string; folderId: string | null }) =>
-  navigate({ note: note.id, folder: note.folderId });
+// a note opens over the gallery's view it was opened from (the folder being
+// browsed stays in the URL), so closing it goes back there: "Nota de hoje"
+// opened from "Minhas notas" goes back to "Minhas notas", not to "Notas
+// Diárias"
+const openNote = (note: { id: string }) => navigate({ note: note.id });
 
 const openFolder = (folderId: string | null) =>
   navigate({ note: null, folder: folderId });
@@ -311,6 +313,7 @@ export const NotesApp = () => {
           <QuickSearch
             theme={editorTheme}
             initialQuery={searchQuery}
+            folderId={folderId}
             onOpenNote={openNote}
             onOpenFolder={openFolder}
             onClose={() => setSearchQuery(null)}
