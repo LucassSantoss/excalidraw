@@ -192,11 +192,17 @@ export const notesApi = {
    * only in that folder and the folders inside it ("favoritas": the starred
    * notes)
    */
-  search: (query: string, init?: RequestInit, folderId?: string | null) =>
+  search: (
+    query: string,
+    init?: RequestInit,
+    folderId?: string | null,
+    /** how many results at most (the server's default: 30) */
+    limit?: number,
+  ) =>
     request<SearchResult[]>(
       `/notes/search?q=${encodeURIComponent(query)}${
         folderId ? `&folder=${encodeURIComponent(folderId)}` : ""
-      }`,
+      }${limit ? `&limit=${limit}` : ""}`,
       init,
     ),
   get: (id: string) => request<Note>(`/notes/${id}`),

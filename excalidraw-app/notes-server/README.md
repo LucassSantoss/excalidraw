@@ -34,7 +34,7 @@ Não há autenticação: por padrão o servidor só aceita conexões da própria
 | GET | `/api/notes` |  | resumos, do mais recente ao mais antigo |
 | POST | `/api/notes` | `{ title?, folderId? }` | 201, resumo da nota vazia |
 | DELETE | `/api/notes` | `{ ids: string[] }` | `{ deleted }`; apaga todas ou nenhuma |
-| GET | `/api/notes/search?q=&folder=` |  | até 30 resumos com `matchedIn` (`title`, `content`, `attachment` ou `null`) e `snippet`; achado num cartão ou página de PDF, também `attachment` (`elementId`, `kind` `card` ou `pdf`, `name`, `page`); sem `q`, as notas mais recentes. Com `folder`, só as notas daquela pasta e das pastas dentro dela (`favoritas`: as notas com estrela); pasta que não existe: 404 |
+| GET | `/api/notes/search?q=&folder=&limit=` |  | até 30 resumos (ou até `limit`, no máximo 1000) com `matchedIn` (`title`, `content`, `attachment` ou `null`) e `snippet`; achado num cartão ou página de PDF, também `attachment` (`elementId`, `kind` `card` ou `pdf`, `name`, `page`); sem `q`, as notas mais recentes. Com `folder`, só as notas daquela pasta e das pastas dentro dela (`favoritas`: as notas com estrela); pasta que não existe: 404 |
 | GET | `/api/notes/daily?date=YYYY-MM-DD` |  | resumo da nota do dia, ou `null` se ainda não existe |
 | POST | `/api/notes/daily` | `{ date: "YYYY-MM-DD", title? }` | resumo da nota do dia, criada se preciso |
 | GET | `/api/notes/:id` |  | resumo com `elements`, `appState` e `files` |

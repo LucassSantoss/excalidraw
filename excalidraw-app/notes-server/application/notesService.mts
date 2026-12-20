@@ -30,6 +30,15 @@ import type {
 import type { NoteUpdate } from "../domain/notes.mts";
 
 const SEARCH_RESULTS_LIMIT = 30;
+/** the most a search can ask for (the gallery's search shows every match) */
+const MAX_SEARCH_RESULTS_LIMIT = 1000;
+
+const parseSearchLimit = (limit: unknown) => {
+  const value = typeof limit === "string" ? Number(limit) : limit;
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? Math.min(value, MAX_SEARCH_RESULTS_LIMIT)
+    : SEARCH_RESULTS_LIMIT;
+};
 /** searching in "Favoritas": the starred notes of every folder */
 const FAVORITES_SCOPE = "favoritas";
 
@@ -209,7 +218,7 @@ export const createNotesService = ({
      * `folder`: only the notes in that folder and the folders inside it, or
      * the starred ones for "favoritas" (the gallery's "Favoritas")
      */
-    search: (query: unknown, folder?: unknown) => {
+    search: (query: unknown, folder?: unknown, limit?: unknown) => {
       let searchable = notes.listSearchable();
       if (folder === FAVORITES_SCOPE) {
         searchable = searchable.filter(({ note }) => note.isFavorite);
@@ -225,7 +234,7 @@ export const createNotesService = ({
       return searchNotes(
         searchable,
         typeof query === "string" ? query : "",
-        SEARCH_RESULTS_LIMIT,
+        parseSearchLimit(limit),
       );
     },
     /** the notes that mention it with `@` (see `findBacklinks`) */

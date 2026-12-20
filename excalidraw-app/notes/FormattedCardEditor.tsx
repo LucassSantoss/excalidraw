@@ -21,8 +21,8 @@ const LIST_TYPES: CardBlockType[] = ["ul", "ol", "todo"];
 
 /**
  * Edits the blocks of a formatted text card, one editable line (block) per
- * paragraph, title or item. A prefix typed at the start of a plain line
- * turns it into what it asks for: "# " a title, "* " or "- " a list, "1. " a
+ * paragraph, title or item. A prefix typed at the start of a plain line (or
+ * of a list item, to switch kinds of list) turns it into what it asks for: "# " a title, "* " or "- " a list, "1. " a
  * numbered list, "[] " a checklist item (its box is clicked to check it),
  * "```" code.
  */
@@ -123,9 +123,11 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     if (!block) {
       return;
     }
-    if (block.dataset.type === "p") {
+    if (block.dataset.type === "p" || isList(block)) {
       const prefixed = applyPrefix(getText(block));
-      if (prefixed) {
+      // in a list, a prefix of another kind switches the item ("[] " in a
+      // bulleted list makes a checklist item); its own kind stays text
+      if (prefixed && prefixed.type !== block.dataset.type) {
         setContent(block, prefixed.type, prefixed.text, prefixed.done);
         placeCaret(block);
         return;
@@ -290,10 +292,11 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
           ...(type === "todo" && { done: block.classList.contains("is-done") }),
         };
       });
-      // empty lines at the end aren't kept
+      // empty lines and items at the end aren't kept (leaving a list with
+      // Esc leaves its new, empty item behind)
       while (
         result.length &&
-        result[result.length - 1].type === "p" &&
+        result[result.length - 1].type !== "code" &&
         !result[result.length - 1].text.trim()
       ) {
         result.pop();

@@ -17,7 +17,7 @@ export const createNotesRoutes =
       return sendJSON(
         res,
         200,
-        notes.search(query.get("q"), query.get("folder")),
+        notes.search(query.get("q"), query.get("folder"), query.get("limit")),
       );
     }
     if (id === "graph" && !action && method === "GET") {
