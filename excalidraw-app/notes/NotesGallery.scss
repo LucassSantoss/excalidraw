@@ -1257,6 +1257,20 @@
     translate: -50% 0;
     animation: notes-selection-bar-in 0.15s ease-out;
 
+    // narrower windows: the buttons with an icon show only the icon (the
+    // name stays as a tooltip), so the bar fits the window
+    @media (max-width: 880px) {
+      .notes-gallery__selection-label {
+        display: none;
+      }
+
+      .notes-gallery__selection-button:has(svg) {
+        width: 2.25rem;
+        justify-content: center;
+        padding: 0;
+      }
+    }
+
     // narrow screens: the count on its own line, the buttons below it
     @media (max-width: 600px) {
       right: 1rem;

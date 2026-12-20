@@ -4,6 +4,7 @@ import {
   getDegrees,
   getNeighborhood,
   getNodeRadius,
+  separateLabels,
   settle,
 } from "../notes/noteGraphLayout";
 
@@ -86,5 +87,50 @@ describe("map of the notes: layout", () => {
       "d",
     ]);
     expect([...getNeighborhood("lonely", more)]).toEqual(["lonely"]);
+  });
+
+  it("keeps the names under the notes apart", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g"];
+    const nodes = createLayoutNodes(ids, links);
+    for (const node of nodes) {
+      node.labelWidth = 170;
+    }
+    const simulation = createSimulation(nodes, links);
+    settle(simulation, 600);
+    separateLabels(nodes);
+    // the boxes of dot + name below it, 15 units tall, don't overlap
+    const box = (node: typeof nodes[number]) => ({
+      left: node.x - 85,
+      right: node.x + 85,
+      top: node.y - node.radius,
+      bottom: node.y + node.radius + 27,
+    });
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = box(nodes[i]);
+        const b = box(nodes[j]);
+        const apart =
+          a.right <= b.left ||
+          b.right <= a.left ||
+          a.bottom <= b.top ||
+          b.bottom <= a.top;
+        expect(apart).toBe(true);
+      }
+    }
+  });
+
+  it("leaves a held note where it is when parting names", () => {
+    const nodes = createLayoutNodes(["a", "b"], []);
+    nodes[0].x = 0;
+    nodes[0].y = 0;
+    nodes[1].x = 10;
+    nodes[1].y = 0;
+    for (const node of nodes) {
+      node.labelWidth = 120;
+    }
+    nodes[0].pinned = true;
+    separateLabels(nodes);
+    expect(nodes[0]).toMatchObject({ x: 0, y: 0 });
+    expect(nodes[1].x !== 10 || nodes[1].y !== 0).toBe(true);
   });
 });

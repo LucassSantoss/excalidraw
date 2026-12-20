@@ -21,6 +21,11 @@ export type LayoutNode = {
   vx: number;
   vy: number;
   radius: number;
+  /**
+   * how wide the name under the note is: when set, notes keep their names
+   * apart too, not only their dots
+   */
+  labelWidth?: number;
   /** held by the pointer: stays where it is */
   pinned: boolean;
 };
@@ -41,6 +46,64 @@ const VELOCITY_KEEP = 0.6;
 const ALPHA_DECAY = 0.0228;
 /** colder than this, the layout has settled */
 export const ALPHA_MIN = 0.002;
+
+/**
+ * From the dot to the bottom of the name under it, at the smallest size
+ * names keep on the map (zoomed out, they shrink with it): set the width
+ * at that size too
+ */
+export const LABEL_BELOW = 27;
+/** the room kept between two names, across and up and down */
+const LABEL_PADDING_X = 10;
+const LABEL_PADDING_Y = 4;
+
+/**
+ * The box a note takes with its name under it (`null` without a name): the
+ * middle and half of its width and height
+ */
+const getLabelBox = (node: LayoutNode) => {
+  if (!node.labelWidth) {
+    return null;
+  }
+  const below = LABEL_BELOW;
+  return {
+    x: node.x,
+    y: node.y + below / 2,
+    halfWidth: Math.max(node.radius, node.labelWidth / 2),
+    halfHeight: node.radius + below / 2,
+  };
+};
+
+/**
+ * How far to push `b` away from `a` so that their boxes (dot + name) just
+ * stop overlapping, along the line between them so that the notes spread
+ * all around, not in a column (`null`: they don't overlap)
+ */
+const getLabelOverlap = (a: LayoutNode, b: LayoutNode) => {
+  const boxA = getLabelBox(a);
+  const boxB = getLabelBox(b);
+  if (!boxA || !boxB) {
+    return null;
+  }
+  const reachX = boxA.halfWidth + boxB.halfWidth + LABEL_PADDING_X;
+  const reachY = boxA.halfHeight + boxB.halfHeight + LABEL_PADDING_Y;
+  let dx = boxB.x - boxA.x;
+  let dy = boxB.y - boxA.y;
+  // how close they are, 1 being boxes touching
+  let closeness = Math.max(Math.abs(dx) / reachX, Math.abs(dy) / reachY);
+  if (closeness >= 1) {
+    return null;
+  }
+  if (closeness < 0.05) {
+    // (almost) the same place: apart in a direction of their own
+    const angle = hashToUnit(a.id + b.id) * Math.PI * 2;
+    dx = Math.cos(angle) * reachX * 0.05;
+    dy = Math.sin(angle) * reachY * 0.05;
+    closeness = Math.max(Math.abs(dx) / reachX, Math.abs(dy) / reachY);
+  }
+  const push = 1 / closeness - 1;
+  return { x: dx * push, y: dy * push };
+};
 
 /** a note's size on the map, from how many links it has */
 export const getNodeRadius = (degree: number) =>
@@ -206,6 +269,15 @@ export const createSimulation = (
         b.vx += px;
         b.vy += py;
 
+        // names overlapping: apart, whatever the heat
+        const labels = getLabelOverlap(a, b);
+        if (labels) {
+          a.vx -= labels.x * 0.2;
+          a.vy -= labels.y * 0.2;
+          b.vx += labels.x * 0.2;
+          b.vy += labels.y * 0.2;
+        }
+
         // overlapping: apart at once, whatever the heat
         const room = a.radius + b.radius + COLLIDE_PADDING;
         if (distance < room) {
@@ -254,6 +326,40 @@ export const settle = (simulation: Simulation, maxTicks = 400) => {
   }
 };
 
+/**
+ * Moves notes whose names still overlap once the layout settled just enough
+ * to part them (the dots alone don't keep long names apart)
+ */
+export const separateLabels = (
+  nodes: readonly LayoutNode[],
+  maxRounds = 80,
+) => {
+  for (let round = 0; round < maxRounds; round++) {
+    let moved = false;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const overlap = getLabelOverlap(a, b);
+        if (!overlap) {
+          continue;
+        }
+        moved = true;
+        // a held note stays; otherwise each moves half the way
+        const shareA = a.pinned ? 0 : b.pinned ? 1 : 0.5;
+        const shareB = 1 - shareA;
+        a.x -= overlap.x * shareA;
+        a.y -= overlap.y * shareA;
+        b.x += overlap.x * shareB;
+        b.y += overlap.y * shareB;
+      }
+    }
+    if (!moved) {
+      return;
+    }
+  }
+};
+
 /** the box around the notes, with their sizes */
 export const getBounds = (nodes: readonly LayoutNode[]) => {
   if (!nodes.length) {
@@ -263,11 +369,15 @@ export const getBounds = (nodes: readonly LayoutNode[]) => {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const { x, y, radius } of nodes) {
-    minX = Math.min(minX, x - radius);
+  for (const node of nodes) {
+    const { x, y, radius } = node;
+    // with its name, when it has one: names at the edges show whole
+    const box = getLabelBox(node);
+    const halfWidth = box ? box.halfWidth : radius;
+    minX = Math.min(minX, x - halfWidth);
     minY = Math.min(minY, y - radius);
-    maxX = Math.max(maxX, x + radius);
-    maxY = Math.max(maxY, y + radius);
+    maxX = Math.max(maxX, x + halfWidth);
+    maxY = Math.max(maxY, y + radius + (box ? LABEL_BELOW : 0));
   }
   return { minX, minY, maxX, maxY };
 };

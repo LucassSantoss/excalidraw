@@ -46,6 +46,9 @@ import type { CardData, CardElement } from "./formattedCard";
 /** the key that makes a formatted text card where the mouse is */
 export const FORMATTED_CARD_KEY = "m";
 
+/** how many pages of a PDF the editor takes in at once */
+const PDF_FILES_BATCH = 4;
+
 const formattedTextIcon = (
   <svg
     viewBox="0 0 24 24"
@@ -564,8 +567,27 @@ export const NoteAttachments = ({
       }
       api.setToast({ message: `Abrindo ${file.name}…` });
       try {
-        const { pages, pageCount } = await renderPdfPages(file);
-        api.addFiles(pages.map((page) => page.file));
+        const { pages, pageCount } = await renderPdfPages(
+          file,
+          (done, total) =>
+            total > 1 &&
+            api.setToast({
+              message: `Lendo ${file.name}: página ${Math.min(
+                done + 1,
+                total,
+              )} de ${total}…`,
+            }),
+        );
+        // a few pages at a time, so the app keeps answering while the
+        // editor takes them in
+        for (let start = 0; start < pages.length; start += PDF_FILES_BATCH) {
+          api.addFiles(
+            pages
+              .slice(start, start + PDF_FILES_BATCH)
+              .map((page) => page.file),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
         const gap = 40;
         let x = at.x;
         const elements = convertToExcalidrawElements([
