@@ -22,6 +22,7 @@ import {
 import {
   createLayoutNodes,
   createSimulation,
+  separateLabels,
   getBounds,
   settle,
 } from "./noteGraphLayout";
@@ -43,6 +44,8 @@ const LABEL_MAX_LENGTH = 28;
 const LABELS_ZOOM = 1.15;
 /** up to this many notes, every note shows its title */
 const LABELS_COUNT = 30;
+/** zoomed out past this, the names shrink with the map */
+const LABELS_MIN_SCALE = 0.7;
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4;
 /** room around the notes when fitting them in view, in pixels */
@@ -100,6 +103,27 @@ const cutLabel = (title: string) =>
   title.length > LABEL_MAX_LENGTH
     ? `${title.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
     : title;
+
+/**
+ * How wide a name under a note or folder is drawn, in map units, at its
+ * largest there: names keep their size on screen down to this zoom, and
+ * shrink with the map below it
+ */
+let measureContext: CanvasRenderingContext2D | null | undefined;
+const measureLabel = (text: string, isFolder: boolean) => {
+  if (measureContext === undefined) {
+    measureContext = document.createElement("canvas").getContext("2d");
+  }
+  if (!measureContext) {
+    // ~0.55 of the font size per letter
+    return (text.length * (isFolder ? 7 : 6.6)) / LABELS_MIN_SCALE;
+  }
+  measureContext.font = `${isFolder ? 700 : 500} ${
+    isFolder ? 12.5 : 12
+  }px Assistant, system-ui, -apple-system, sans-serif`;
+  // + the halo around the letters
+  return (measureContext.measureText(text).width + 4) / LABELS_MIN_SCALE;
+};
 
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
@@ -374,8 +398,18 @@ export const NotesMap = ({
       links,
       lastPlaces,
     );
+    // every name shows (few notes): the notes keep their names apart too
+    const withLabels =
+      items.filter((item) => item.kind === "note").length <= LABELS_COUNT;
     for (const node of nodes) {
-      node.radius = itemsById.get(node.id)!.radius;
+      const item = itemsById.get(node.id)!;
+      node.radius = item.radius;
+      if (withLabels) {
+        node.labelWidth = measureLabel(
+          cutLabel(getItemName(item)),
+          item.kind === "folder",
+        );
+      }
     }
     const known = nodes.every((node) => lastPlaces.has(node.id));
     const simulation = createSimulation(nodes, links, {
@@ -384,6 +418,7 @@ export const NotesMap = ({
     if (!known) {
       settle(simulation, 600);
     }
+    separateLabels(nodes);
     for (const node of nodes) {
       lastPlaces.set(node.id, { x: node.x, y: node.y });
     }
@@ -424,6 +459,10 @@ export const NotesMap = ({
         return;
       }
       const moving = simulation.tick() && simulation.tick();
+      if (!moving) {
+        // settled: names that still overlap move apart
+        separateLabels(simulation.nodes);
+      }
       for (const node of simulation.nodes) {
         lastPlaces.set(node.id, { x: node.x, y: node.y });
       }
@@ -1168,10 +1207,11 @@ export const NotesMap = ({
                       {showLabel && (
                         <text
                           className="notes-map__label"
-                          y={r + 15 / Math.max(view.k, 0.7)}
+                          y={r + 15 / Math.max(view.k, LABELS_MIN_SCALE)}
                           style={{
                             fontSize: `${
-                              (isFolder ? 12.5 : 12) / Math.max(view.k, 0.7)
+                              (isFolder ? 12.5 : 12) /
+                              Math.max(view.k, LABELS_MIN_SCALE)
                             }px`,
                           }}
                         >

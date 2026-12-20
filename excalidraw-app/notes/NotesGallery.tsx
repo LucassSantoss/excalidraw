@@ -1464,9 +1464,16 @@ export const NotesGallery = ({
 
   const visibleNotes = useMemo(() => {
     if (isSearching) {
+      if (!searchResultIds) {
+        // the first search is still running: meanwhile the notes whose
+        // title has the words, so the grid doesn't blink empty
+        return (notes ?? []).filter((note) =>
+          normalizeForSearch(note.title || UNTITLED).includes(normalizedQuery),
+        );
+      }
       // search looks into every folder, best match first
       const byId = new Map((notes ?? []).map((note) => [note.id, note]));
-      return (searchResultIds ?? [])
+      return searchResultIds
         .map((id) => byId.get(id))
         .filter((note): note is NoteSummary => !!note);
     }
@@ -1475,7 +1482,14 @@ export const NotesGallery = ({
         isFavoritesView ? note.isFavorite : note.folderId === currentFolderId,
       ),
     );
-  }, [notes, isSearching, searchResultIds, isFavoritesView, currentFolderId]);
+  }, [
+    notes,
+    isSearching,
+    normalizedQuery,
+    searchResultIds,
+    isFavoritesView,
+    currentFolderId,
+  ]);
 
   // a card left (or moved): the others slide to their new place
   useLayoutEffect(() => {
@@ -2170,9 +2184,12 @@ export const NotesGallery = ({
                 ? "Tira a estrela das notas selecionadas"
                 : "Põe estrela nas notas selecionadas"
             }
+            aria-label={areAllSelectedFavorite ? "Desfavoritar" : "Favoritar"}
           >
             {starIcon}
-            {areAllSelectedFavorite ? "Desfavoritar" : "Favoritar"}
+            <span className="notes-gallery__selection-label">
+              {areAllSelectedFavorite ? "Desfavoritar" : "Favoritar"}
+            </span>
           </button>
           <div className="notes-gallery__move">
             <button
@@ -2183,9 +2200,13 @@ export const NotesGallery = ({
               aria-haspopup="menu"
               aria-expanded={isMoveMenuOpen}
               onClick={() => setIsMoveMenuOpen((open) => !open)}
+              title="Mover para…"
+              aria-label="Mover para…"
             >
               {folderMoveIcon}
-              Mover para…
+              <span className="notes-gallery__selection-label">
+                Mover para…
+              </span>
             </button>
             {isMoveMenuOpen && (
               <>
@@ -2231,9 +2252,11 @@ export const NotesGallery = ({
             type="button"
             className="notes-gallery__selection-button notes-gallery__selection-button--danger"
             onClick={deleteSelectedNotes}
+            title="Excluir"
+            aria-label="Excluir"
           >
             {TrashIcon}
-            Excluir
+            <span className="notes-gallery__selection-label">Excluir</span>
           </button>
           <button
             type="button"
