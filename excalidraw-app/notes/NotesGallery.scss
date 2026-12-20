@@ -87,7 +87,9 @@
     top: 0;
     z-index: 30;
     display: flex;
-    flex-wrap: wrap;
+    // one row: the title (or path) and the search shrink to fit; only a
+    // phone-narrow screen wraps (below)
+    flex-wrap: nowrap;
     align-items: center;
     gap: 0.625rem;
     margin: 0 calc(-1 * var(--notes-page-x)) 1.75rem;
@@ -102,9 +104,34 @@
       border-bottom-color: var(--notes-header-line);
     }
 
+    // the title takes the room left, and is cut with "…" only once the
+    // search has shrunk as far as it goes
+    // "Minhas notas" stays whole; only a very narrow window cuts it
     > h1 {
-      flex: 1;
+      flex: 1 0 auto;
       margin-right: 0.5rem;
+
+      @media (max-width: 760px) {
+        flex-shrink: 1;
+      }
+    }
+
+    // the search shrinks first (to its smallest), then the title or path
+    > .notes-gallery__search {
+      flex-shrink: 3;
+    }
+
+    // in a folder of a narrower window, the path gets more of the room
+    @media (max-width: 1200px) {
+      &:has(.notes-gallery__breadcrumb) > .notes-gallery__search {
+        min-width: 9rem;
+
+        // no shortcut chip (the shortcut still works): the field keeps room
+        // for its placeholder
+        .notes-gallery__quick-search {
+          display: none;
+        }
+      }
     }
 
     h1 {
@@ -118,9 +145,17 @@
       letter-spacing: -0.02em;
 
       svg {
+        flex-shrink: 0;
         width: 1.5rem;
         height: 1.5rem;
         color: var(--notes-primary);
+      }
+
+      .notes-gallery__title-text {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
       }
 
       // "Favoritas": the star in yellow, filled
@@ -130,9 +165,16 @@
       }
     }
 
+    // the buttons keep their size
+    > :not(h1):not(.notes-gallery__breadcrumb):not(.notes-gallery__search) {
+      flex-shrink: 0;
+    }
+
     // narrow screens: the title (or folder path) and the search each get a
     // row of their own, the buttons wrap below them
     @media (max-width: 600px) {
+      flex-wrap: wrap;
+
       > h1,
       > .notes-gallery__breadcrumb,
       > .notes-gallery__search {
@@ -143,21 +185,21 @@
 
   &__breadcrumb {
     display: flex;
-    flex: 1;
+    flex: 1 1 auto;
     align-items: center;
     gap: 0.375rem;
     min-width: 0;
+    // a path that still doesn't fit is cut, never drawn over the search
+    // (the padding keeps the keyboard's focus ring)
+    overflow: hidden;
+    margin: -3px;
+    padding: 3px;
 
     > svg {
+      flex-shrink: 0;
       width: 1.5rem;
       height: 1.5rem;
       color: var(--notes-text-muted);
-    }
-
-    h1 {
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
     }
 
     // nested to beat `.notes-gallery button { font: inherit }`
@@ -168,24 +210,77 @@
       line-height: inherit;
     }
 
-    // the folders between the root and the current one: they get narrower
-    // (cut with "…") before the current folder's name does
+    // "Minhas notas" stays whole, but in a narrow window
+    > .notes-gallery__crumb:first-child {
+      flex: 0 0 auto;
+      min-width: 3rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+
+      @media (max-width: 1200px) {
+        flex-shrink: 4;
+      }
+    }
+
+    // the folders between the root and the current one (the middle ones are
+    // "…"): they get narrower (cut with "…") before the current folder's
+    // name does
     > svg + .notes-gallery__crumb {
-      flex-shrink: 1;
-      min-width: 4rem;
+      flex: 0 1 auto;
+      min-width: 6rem;
+
+      @media (max-width: 1200px) {
+        min-width: 3.5rem;
+      }
       max-width: 14rem;
       margin-left: 0;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    h1 {
+    > svg + .notes-gallery__crumb--more {
       flex-shrink: 0;
-      max-width: 60%;
+      min-width: 0;
+    }
+
+    // the current folder: cut with "…" last, never under the search
+    h1 {
+      flex: 0 1 auto;
+      min-width: 4.5rem;
+    }
+
+    .notes-gallery__actions {
+      flex-shrink: 0;
     }
 
     &--deep .notes-gallery__crumb {
       font-size: 1.2rem;
+    }
+
+    // the narrowest window: "… › folder" (the "…" opens the parent; ← goes
+    // back), "Minhas notas" only when it's the parent
+    @media (max-width: 760px) {
+      h1 {
+        min-width: 3rem;
+      }
+
+      &:has(.notes-gallery__crumb--more) {
+        > .notes-gallery__crumb:first-child,
+        > .notes-gallery__crumb:first-child + svg {
+          display: none;
+        }
+      }
+    }
+
+    // a narrower window: a smaller path
+    @media (max-width: 1200px) {
+      .notes-gallery__crumb {
+        font-size: 1.2rem;
+      }
+
+      h1 {
+        font-size: 1.35rem;
+      }
     }
 
     // narrow screens: a smaller path, and the folder name wraps instead of
@@ -193,6 +288,9 @@
     @media (max-width: 600px) {
       h1 {
         font-size: 1.35rem;
+      }
+
+      h1 .notes-gallery__title-text {
         white-space: normal;
         overflow-wrap: anywhere;
       }
@@ -784,6 +882,15 @@
     }
   }
 
+  // only in the narrowest window, in place of the search field
+  &__search-button {
+    display: none;
+
+    @media (max-width: 760px) {
+      display: inline-flex;
+    }
+  }
+
   // a gray capsule like the iOS search field; it lifts while typing
   &__search {
     display: flex;
@@ -791,13 +898,19 @@
     gap: 0.5rem;
     padding: 0 0.4rem 0 0.85rem;
     height: 2.25rem;
-    min-width: min(20rem, 100%);
+    // shrinks with the title, down to a field still worth typing in
+    flex: 0 1 20rem;
+    min-width: 11rem;
     border-radius: 999px;
 
     // a deep path takes the room first
     .notes-gallery__header:has(.notes-gallery__breadcrumb--deep) & {
-      width: min(14rem, 100%);
-      min-width: 0;
+      flex-basis: 14rem;
+    }
+
+    // the narrowest window: a button opening the quick search in its place
+    @media (max-width: 760px) {
+      display: none;
     }
     background: var(--notes-fill);
     color: var(--notes-text-muted);

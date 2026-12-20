@@ -786,6 +786,12 @@ export const NoteEditor = ({
       style={{ height: "100%" }}
       className={clsx("excalidraw-app note-editor", {
         "note-editor--over-link": linkHover?.isModifierPressed,
+        // Cmd+O opens the search, not the menu's "Open": its hint goes
+        "note-editor--search-on-open-key":
+          searchShortcut.code === "KeyO" &&
+          !searchShortcut.alt &&
+          !searchShortcut.shift &&
+          (searchShortcut.meta || searchShortcut.ctrl),
       })}
     >
       <Excalidraw

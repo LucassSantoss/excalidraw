@@ -37,10 +37,17 @@ type ThemeState = { appTheme: AppTheme; editorTheme: Theme };
 let state: ThemeState | null = null;
 const listeners = new Set<() => void>();
 
+// the scroll bars, form controls and the like follow the theme too (a Mac
+// with a mouse always shows the scroll bars, white unless told otherwise)
+const applyColorScheme = (theme: Theme) => {
+  document.documentElement.style.colorScheme = theme;
+};
+
 const getState = (): ThemeState => {
   if (!state) {
     const appTheme = readStoredTheme();
     state = { appTheme, editorTheme: resolveTheme(appTheme) };
+    applyColorScheme(state.editorTheme);
   }
   return state;
 };
@@ -52,6 +59,7 @@ const update = (appTheme: AppTheme) => {
     return;
   }
   state = { appTheme, editorTheme };
+  applyColorScheme(editorTheme);
   listeners.forEach((listener) => listener());
 };
 

@@ -104,9 +104,11 @@ export const NewNoteButton = ({
         type="button"
         className="notes-gallery__create notes-new-note__main"
         onClick={onCreateBlank}
+        title="Nova nota"
       >
         {PlusIcon}
-        Nova nota
+        {/* hidden in a narrow window: the + is enough */}
+        <span className="notes-new-note__text">Nova nota</span>
       </button>
       <button
         ref={arrowRef}

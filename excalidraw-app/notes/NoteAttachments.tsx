@@ -130,6 +130,35 @@ export const NoteAttachments = ({
     data: CardData;
   } | null>(null);
   const [position, setPosition] = useState<CardEditorPosition | null>(null);
+
+  // a card selected: the editor's hint ("double click the image or press
+  // Enter to crop the image") would be wrong, a double click edits it
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!api || !container) {
+      return;
+    }
+    const update = () => {
+      const { selectedElementIds } = api.getAppState();
+      const ids = Object.keys(selectedElementIds).filter(
+        (id) => selectedElementIds[id],
+      );
+      const element =
+        ids.length === 1
+          ? api.getSceneElements().find((element) => element.id === ids[0])
+          : undefined;
+      container.classList.toggle(
+        "note-editor--card-selected",
+        !!element && isCardElement(element),
+      );
+    };
+    update();
+    const unsubscribe = api.onChange(update);
+    return () => {
+      unsubscribe();
+      container.classList.remove("note-editor--card-selected");
+    };
+  }, [api, containerRef]);
   /** opens the editor of a card (unselected: no handles around the editor) */
   const edit = useCallback(
     (element: CardElement) => {
@@ -674,8 +703,10 @@ const FormattedTextButton = ({
         return;
       }
       const rect = toolbar.getBoundingClientRect();
+      // the menu's button (its corner, `.exc-region-top-left`, stretches to
+      // the toolbar since the editor's regions layout)
       const menu = container
-        .querySelector(".excalidraw-ui-top-left")
+        .querySelector(".main-menu-trigger, .excalidraw-ui-top-left")
         ?.getBoundingClientRect();
       const room = rect.left - 8 - (menu ? menu.right + 8 : 0);
       const next =
@@ -698,10 +729,20 @@ const FormattedTextButton = ({
     if (toolbar) {
       observer.observe(toolbar);
     }
+    // the toolbar moves without changing size when the columns around it
+    // do (the title, the "↰ N" of the notes citing this one and "Salvo"
+    // arrive after it): watching the columns catches that
+    container
+      .querySelectorAll(".exc-region-columns > *")
+      .forEach((column) => observer.observe(column));
+    // and, in case something else moves it while the note opens, a few
+    // more looks
+    const timers = [150, 600, 1500].map((ms) => window.setTimeout(measure, ms));
     window.addEventListener("resize", measure);
     const unsubscribe = api.onChange(() => measure());
     return () => {
       observer.disconnect();
+      timers.forEach((timer) => window.clearTimeout(timer));
       window.removeEventListener("resize", measure);
       unsubscribe();
     };

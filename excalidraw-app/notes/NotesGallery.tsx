@@ -16,10 +16,12 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { useHandleAppTheme } from "../useHandleAppTheme";
 
+import { normalizeForSearch } from "./folderSearch";
 import { HistoryButtons } from "./HistoryButtons";
 import {
   calendarIcon,
@@ -85,6 +87,32 @@ const dayFormatter = new Intl.DateTimeFormat("pt-BR", {
 const FOLDER_OPEN_RADIUS = 190;
 /** notes peeking out of a folder card */
 const FOLDER_PAPERS = 3;
+
+/** whether the window matches a media query, following it as it resizes */
+const useMediaQuery = (query: string) =>
+  useSyncExternalStore(
+    (onChange) => {
+      const list = window.matchMedia?.(query);
+      list?.addEventListener("change", onChange);
+      return () => list?.removeEventListener("change", onChange);
+    },
+    () => !!window.matchMedia?.(query).matches,
+  );
+
+/**
+ * How many folders above the current one the path shows by name, as the
+ * window narrows (the others become "…"): the first and the parent, then
+ * the parent only, then none.
+ */
+const usePathRoom = () => {
+  const isMedium = useMediaQuery("(max-width: 1200px)");
+  const isNarrow = useMediaQuery("(max-width: 1000px)");
+  return isNarrow ? 0 : isMedium ? 1 : 2;
+};
+/** the gallery's search shows every note it finds */
+const SEARCH_LIMIT = 1000;
+/** how long after the last key the search runs */
+const SEARCH_DEBOUNCE_MS = 120;
 
 const prefersReducedMotion = () =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -605,6 +633,14 @@ export const NotesGallery = ({
   const [folders, setFolders] = useState<Folder[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // lowercase, without accents, like the quick search ("reuniao" finds
+  // "Reunião")
+  const normalizedQuery = normalizeForSearch(query);
+  const isSearching = !!normalizedQuery;
+  // the notes the search finds (by title, by the text in the drawing, in
+  // its cards and PDFs: the same search as the quick search), best first;
+  // `null` while it runs
+  const [searchResultIds, setSearchResultIds] = useState<string[] | null>(null);
   // the note or folder being dragged
   const [dragged, setDragged] = useState<DragItem | null>(null);
   const draggedNoteId = dragged?.type === "note" ? dragged.id : null;
@@ -744,7 +780,7 @@ export const NotesGallery = ({
   // "Notas Diárias" only while they hold notes (they come back with the
   // first favorite or daily note); in a folder, the folders inside it
   // (app-managed folders hold none)
-  const galleryFolders = useMemo(
+  const browsedFolders = useMemo(
     () =>
       !currentFolderId
         ? [
@@ -759,6 +795,48 @@ export const NotesGallery = ({
     [favoritesFolder, folders, currentFolderId],
   );
 
+  // while searching: the folders whose name has every word typed, from
+  // every level, like the quick search
+  const galleryFolders = useMemo(() => {
+    if (!isSearching) {
+      return browsedFolders;
+    }
+    const words = normalizedQuery.split(/\s+/);
+    return [
+      ...(favoritesFolder.noteCount ? [favoritesFolder] : []),
+      ...folders.filter(
+        (folder) => folder.kind !== "daily" || folder.noteCount,
+      ),
+    ].filter((folder) => {
+      const name = normalizeForSearch(folder.name);
+      return words.every((word) => name.includes(word));
+    });
+  }, [isSearching, normalizedQuery, browsedFolders, favoritesFolder, folders]);
+
+  // the search runs on the server, a moment after typing stops
+  useEffect(() => {
+    if (!isSearching) {
+      setSearchResultIds(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      notesApi
+        .search(query, { signal: controller.signal }, null, SEARCH_LIMIT)
+        .then((results) => setSearchResultIds(results.map(({ id }) => id)))
+        .catch((error) => {
+          if (!controller.signal.aborted) {
+            console.error("Failed to search the notes", error);
+          }
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+    // `notes` too: a note renamed or edited while searching
+  }, [query, isSearching, notes]);
+
   /** any folder, "Favoritas" included */
   const findFolder = (id: string | null) =>
     id === FAVORITES_FOLDER_ID
@@ -770,6 +848,18 @@ export const NotesGallery = ({
     () => getFolderAncestry(folders, currentFolderId).slice(0, -1),
     [folders, currentFolderId],
   );
+
+  // the folders of the path shown as "…"
+  const pathRoom = usePathRoom();
+  const hiddenAncestors = useMemo(() => {
+    if (ancestors.length <= pathRoom) {
+      return [];
+    }
+    // room for 2: the first and the parent; for 1: the parent
+    return pathRoom === 2
+      ? ancestors.slice(1, -1)
+      : ancestors.slice(0, ancestors.length - pathRoom);
+  }, [ancestors, pathRoom]);
 
   // where each folder is, e.g. "Trabalho › Clientes"
   const folderPaths = useMemo(() => getFolderPaths(folders), [folders]);
@@ -1364,23 +1454,20 @@ export const NotesGallery = ({
     };
   };
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const isSearching = !!normalizedQuery;
-
-  const visibleNotes = useMemo(
-    () =>
-      sortFavoritesFirst(
-        (notes ?? []).filter((note) =>
-          isSearching
-            ? // search looks into every folder
-              (note.title || UNTITLED).toLowerCase().includes(normalizedQuery)
-            : isFavoritesView
-            ? note.isFavorite
-            : note.folderId === currentFolderId,
-        ),
+  const visibleNotes = useMemo(() => {
+    if (isSearching) {
+      // search looks into every folder, best match first
+      const byId = new Map((notes ?? []).map((note) => [note.id, note]));
+      return (searchResultIds ?? [])
+        .map((id) => byId.get(id))
+        .filter((note): note is NoteSummary => !!note);
+    }
+    return sortFavoritesFirst(
+      (notes ?? []).filter((note) =>
+        isFavoritesView ? note.isFavorite : note.folderId === currentFolderId,
       ),
-    [notes, isSearching, normalizedQuery, isFavoritesView, currentFolderId],
-  );
+    );
+  }, [notes, isSearching, searchResultIds, isFavoritesView, currentFolderId]);
 
   // a card left (or moved): the others slide to their new place
   useLayoutEffect(() => {
@@ -1595,7 +1682,7 @@ export const NotesGallery = ({
       ? folders.find((folder) => folder.id === ghost.id)
       : undefined;
 
-  const showFolders = !isSearching && !!galleryFolders.length;
+  const showFolders = !!galleryFolders.length;
   const isEmpty = notes && !notes.length && !galleryFolders.length;
 
   return (
@@ -1642,39 +1729,45 @@ export const NotesGallery = ({
             {/* the folders above: open them, or drop on them to move up */}
             {ancestors.map((folder, index) => (
               <Fragment key={folder.id}>
-                {chevronRightIcon}
-                {/* a long path keeps the first and the last two */}
-                {ancestors.length > 3 &&
-                index > 0 &&
-                index < ancestors.length - 2 ? (
-                  index === 1 && (
-                    <button
-                      type="button"
-                      className="notes-gallery__crumb notes-gallery__crumb--more"
-                      title={ancestors
-                        .slice(1, -2)
-                        .map((folder) => folder.name)
-                        .join(" › ")}
-                      onClick={() =>
-                        onOpenFolder(ancestors[ancestors.length - 3].id)
-                      }
-                    >
-                      …
-                    </button>
+                {/* a long path (or a narrow window) keeps the first and the
+                    parent, or only the parent, or none: the ones between
+                    become one "…" */}
+                {hiddenAncestors.includes(folder) ? (
+                  folder === hiddenAncestors[0] && (
+                    <>
+                      {chevronRightIcon}
+                      <button
+                        type="button"
+                        className="notes-gallery__crumb notes-gallery__crumb--more"
+                        title={hiddenAncestors
+                          .map((folder) => folder.name)
+                          .join(" › ")}
+                        onClick={() =>
+                          onOpenFolder(
+                            hiddenAncestors[hiddenAncestors.length - 1].id,
+                          )
+                        }
+                      >
+                        …
+                      </button>
+                    </>
                   )
                 ) : (
-                  <button
-                    type="button"
-                    className={clsx("notes-gallery__crumb", {
-                      "notes-gallery__crumb--drop-target":
-                        dropTarget === folder.id,
-                    })}
-                    onClick={() => onOpenFolder(folder.id)}
-                    title={`Abrir ${folder.name} (solte uma nota ou pasta aqui para levá-la para lá)`}
-                    {...dropTargetProps(folder.id)}
-                  >
-                    {folder.name}
-                  </button>
+                  <>
+                    {chevronRightIcon}
+                    <button
+                      type="button"
+                      className={clsx("notes-gallery__crumb", {
+                        "notes-gallery__crumb--drop-target":
+                          dropTarget === folder.id,
+                      })}
+                      onClick={() => onOpenFolder(folder.id)}
+                      title={`Abrir ${folder.name} (solte uma nota ou pasta aqui para levá-la para lá)`}
+                      {...dropTargetProps(folder.id)}
+                    >
+                      {folder.name}
+                    </button>
+                  </>
                 )}
               </Fragment>
             ))}
@@ -1685,7 +1778,12 @@ export const NotesGallery = ({
               })}
             >
               {getFolderIcon(currentFolder)}
-              {currentFolder.name}
+              <span
+                className="notes-gallery__title-text"
+                title={currentFolder.name}
+              >
+                {currentFolder.name}
+              </span>
             </h1>
             {!currentFolder.kind && (
               <div className="notes-gallery__actions">
@@ -1708,7 +1806,9 @@ export const NotesGallery = ({
             )}
           </nav>
         ) : (
-          <h1>Minhas notas</h1>
+          <h1>
+            <span className="notes-gallery__title-text">Minhas notas</span>
+          </h1>
         )}
         <label className="notes-gallery__search">
           {searchIcon}
@@ -1729,6 +1829,16 @@ export const NotesGallery = ({
             <span>Buscar em tudo</span>
           </button>
         </label>
+        {/* the narrowest window: the search as a button (the quick search) */}
+        <button
+          type="button"
+          className="notes-gallery__tool notes-gallery__search-button"
+          onClick={onOpenSearch}
+          title={`Buscar em todas as notas (${formatShortcut(searchShortcut)})`}
+          aria-label="Buscar em todas as notas"
+        >
+          {searchIcon}
+        </button>
         <button
           type="button"
           className="notes-gallery__tool"
@@ -1883,11 +1993,14 @@ export const NotesGallery = ({
         </section>
       )}
 
-      {isSearching && !visibleNotes.length && (
-        <p className="notes-gallery__empty">
-          Nenhuma nota encontrada para "{query}".
-        </p>
-      )}
+      {isSearching &&
+        searchResultIds &&
+        !visibleNotes.length &&
+        !galleryFolders.length && (
+          <p className="notes-gallery__empty">
+            Nenhuma nota ou pasta encontrada para "{query}".
+          </p>
+        )}
 
       {!isSearching &&
         currentFolder &&

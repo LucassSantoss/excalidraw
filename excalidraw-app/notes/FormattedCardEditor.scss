@@ -293,3 +293,16 @@
     }
   }
 }
+
+// a card selected: its own hint in place of the editor's (about cropping an
+// image)
+.note-editor--card-selected .excalidraw .HintViewer {
+  > span {
+    display: none;
+  }
+
+  &::after {
+    content: "Duplo clique ou Enter para editar o texto";
+    padding: 0.25rem;
+  }
+}

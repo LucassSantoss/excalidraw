@@ -1613,6 +1613,21 @@ describe("notes API: search", () => {
     ).toMatchObject({ status: 404, body: { error: "folder not found" } });
   });
 
+  it("returns up to 30 results, or up to the limit asked for", async () => {
+    for (let i = 0; i < 35; i++) {
+      await createNote({ title: `Rascunho ${i}` });
+    }
+    const count = async (query: string) =>
+      (await request("GET", `/api/notes/search?q=rascunho${query}`)).body
+        .length;
+    expect(await count("")).toBe(30);
+    expect(await count("&limit=1000")).toBe(35);
+    expect(await count("&limit=5")).toBe(5);
+    // not a number (or too small): the default
+    expect(await count("&limit=abc")).toBe(30);
+    expect(await count("&limit=0")).toBe(30);
+  });
+
   it("finds notes by the text inside their cards and PDF pages", async () => {
     await createDrawnNote("Lista 3", [
       text("t", "lista-criptografia.pdf · 2 páginas"),
