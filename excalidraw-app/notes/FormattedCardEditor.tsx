@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-import { applyPrefix, parseMarkdown } from "./formattedCard";
+import { applyPrefix, getCardRadius, parseMarkdown } from "./formattedCard";
 
 import "./FormattedCardEditor.scss";
 
@@ -39,7 +39,13 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     const range = document.createRange();
     range.selectNodeContents(block);
     range.collapse(atStart);
-    if (atStart && block.firstChild?.nodeType === 1) {
+    // after the box of a checklist item (an empty one also holds a line
+    // break, see `refresh`: the caret goes before it)
+    if (
+      (atStart || !getText(block).length) &&
+      block.firstChild?.nodeType === 1 &&
+      block.firstChild.nodeName !== "BR"
+    ) {
       range.setStartAfter(block.firstChild);
       range.collapse(true);
     }
@@ -75,7 +81,19 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
   const refresh = (block: HTMLElement) => {
     block.dataset.placeholder =
       PLACEHOLDERS[block.dataset.type as CardBlockType];
-    block.classList.toggle("is-empty", !getText(block).length);
+    const empty = !getText(block).length;
+    block.classList.toggle("is-empty", empty);
+    // an empty checklist item holds only its box, which is out of the flow
+    // of the line: with no line to put it on, the browser draws the caret
+    // over the box. A line break gives it the line, after the box.
+    if (block.querySelector(":scope > .fcard-editor__box")) {
+      const lineBreak = block.querySelector(":scope > br");
+      if (empty && !lineBreak) {
+        block.append(document.createElement("br"));
+      } else if (!empty && lineBreak) {
+        lineBreak.remove();
+      }
+    }
     renumber();
   };
 
@@ -399,6 +417,8 @@ export const FormattedCardEditor = ({
         width: data.width,
         minHeight: position.minHeight,
         transform: `scale(${position.scale})`,
+        // its corners as round as its card's
+        ["--fcard-radius" as string]: `${getCardRadius(data)}px`,
       }}
       // keeps the editor's own keys (letters, Delete...) from the canvas
       onKeyDown={(event) => event.stopPropagation()}

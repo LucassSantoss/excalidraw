@@ -32,6 +32,17 @@ export type CardData = {
   blocks: CardBlock[];
   /** the width the card is laid out at (the element may be scaled) */
   width: number;
+  /**
+   * the radius of its corners, in the units of `width`, when the element has
+   * round edges (the canvas cuts the picture to the element's own round
+   * corners, so the picture's follow them); otherwise `CARD_STYLE.radius`
+   */
+  radius?: number;
+  /**
+   * the file of the picture drawn from this data: undo can take an element's
+   * data back without its picture, and then the picture is drawn again
+   */
+  fileId?: string;
 };
 
 export type CardElement = ExcalidrawImageElement & {
@@ -314,12 +325,16 @@ const escapeXml = (text: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+/** the radius of the card's corners, in the units of its width */
+export const getCardRadius = (data: CardData) =>
+  data.radius ?? CARD_STYLE.radius;
+
 /** lays the card out and draws it as an SVG picture */
 export const layoutCard = (
   data: CardData,
   measure: MeasureText = measureTextWithCanvas,
 ): CardLayout => {
-  const S = CARD_STYLE;
+  const S = { ...CARD_STYLE, radius: getCardRadius(data) };
   const C = CARD_COLORS;
   const width = data.width;
   const parts: string[] = [];
@@ -330,12 +345,12 @@ export const layoutCard = (
     const titleFont = `600 13px ${CARD_FONT}`;
     const badge = "Markdown";
     const badgeWidth = measure(badge, `400 11px ${CARD_FONT}`) + 16;
+    // the header's top corners (as round as the card's, up to its height)
+    const r = Math.min(S.radius, S.header, width / 2);
     parts.push(
-      `<path d="M0 ${S.header}V${S.radius}a${S.radius} ${S.radius} 0 0 1 ${
-        S.radius
-      } -${S.radius}H${width - S.radius}a${S.radius} ${S.radius} 0 0 1 ${
-        S.radius
-      } ${S.radius}V${S.header}Z" fill="${C.head}"/>`,
+      `<path d="M0 ${S.header}V${r}a${r} ${r} 0 0 1 ${r} -${r}H${
+        width - r
+      }a${r} ${r} 0 0 1 ${r} ${r}V${S.header}Z" fill="${C.head}"/>`,
       `<line x1="0" y1="${S.header}" x2="${width}" y2="${S.header}" stroke="${C.line}"/>`,
       `<g transform="translate(${S.padX - 4} 11)" fill="none" stroke="${
         C.muted
