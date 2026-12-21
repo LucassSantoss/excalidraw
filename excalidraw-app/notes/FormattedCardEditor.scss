@@ -9,6 +9,8 @@
   --fcard-accent: #6965db;
   --fcard-code: #f2f2f7;
   --fcard-box: #b9b9c8;
+  --fcard-quote: #55555f;
+  --fcard-quote-bar: #d4d4de;
 
   position: fixed;
   z-index: 4;
@@ -38,6 +40,8 @@
     --fcard-accent: #8a86ec;
     --fcard-code: #1c1c21;
     --fcard-box: #4c4c59;
+    --fcard-quote: #a6a6b0;
+    --fcard-quote-bar: #3a3a44;
     box-shadow: 0 0 0 1px var(--fcard-accent),
       0 0 0 4px color-mix(in srgb, var(--fcard-accent) 22%, transparent),
       0 8px 24px rgba(0, 0, 0, 0.4);
@@ -125,9 +129,84 @@
       line-height: 26px;
     }
 
+    &[data-type="h3"] {
+      margin-top: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 24px;
+    }
+
     &[data-type="h1"]:first-child,
-    &[data-type="h2"]:first-child {
+    &[data-type="h2"]:first-child,
+    &[data-type="h3"]:first-child {
       margin-top: 0;
+    }
+
+    &[data-type="quote"] {
+      margin-top: 6px;
+      padding-left: 16px;
+      color: var(--fcard-quote);
+
+      &::before {
+        content: "";
+        position: absolute;
+        left: 1px;
+        top: 2px;
+        bottom: 2px;
+        width: 3px;
+        border-radius: 1.5px;
+        background: var(--fcard-quote-bar);
+      }
+    }
+
+    // a horizontal rule and a picture: shown, not edited (Backspace on the
+    // line after one removes it)
+    &[data-type="hr"] {
+      min-height: 17px;
+      margin-top: 4px;
+
+      &::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 8px;
+        border-top: 1.5px solid var(--fcard-line);
+      }
+    }
+
+    &[data-type="image"] {
+      margin-top: 8px;
+      line-height: 0;
+      user-select: none;
+
+      img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        border-radius: 6px;
+      }
+
+      &.is-missing {
+        padding: 12px;
+        border: 1px dashed var(--fcard-line);
+        border-radius: 6px;
+        background: var(--fcard-head);
+        color: var(--fcard-muted);
+        font-size: 14px;
+        line-height: 20px;
+      }
+    }
+
+    &[data-type="table"] {
+      margin-top: 8px;
+      padding: 10px;
+      border: 1px solid var(--fcard-line);
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+        "Liberation Mono", monospace;
+      font-size: 14px;
+      line-height: 20px;
     }
 
     // a sub-item (Tab) starts further in: `--fcard-nest` is its level ×
@@ -168,6 +247,18 @@
       content: attr(data-number);
       position: absolute;
       left: calc(var(--fcard-nest, 0px) + 2px);
+    }
+
+    &[data-type="code"][data-lang]::before {
+      content: attr(data-lang);
+      position: absolute;
+      top: 4px;
+      right: 8px;
+      color: var(--fcard-muted);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        Helvetica, Arial, sans-serif;
+      font-size: 10px;
+      line-height: 12px;
     }
 
     &[data-type="code"] {

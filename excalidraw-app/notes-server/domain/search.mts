@@ -39,6 +39,22 @@ export type SearchResult = NoteSummary & {
 
 const CARD_KEY = "excalidrawNotesCard";
 
+/**
+ * a card's line of Markdown as it reads (`**casaco**` → `casaco`, a link's
+ * text without its address, a table's cells without the "|" between them)
+ */
+export const withoutMarks = (text: string) =>
+  text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|~~)(?=\S)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])[*_](?=\S)([^*_]+?)[*_](?=[^\w*]|$)/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/gm, "")
+    .replace(/\s*\|\s*/g, " ")
+    .replace(/\\([\\`*_{}[\]()#+\-.!~|>])/g, "$1")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+
 /** the attachment texts saved with a note (see `extractAttachmentTexts`) */
 export const parseAttachmentTexts = (json: string): AttachmentText[] => {
   try {
@@ -65,7 +81,11 @@ export const extractAttachmentTexts = (elements: unknown[]): AttachmentText[] =>
     if (card && Array.isArray(card.blocks)) {
       const text = card.blocks
         .map((block: any) =>
-          typeof block?.text === "string" ? block.text : "",
+          typeof block?.text === "string"
+            ? block.type === "code"
+              ? block.text
+              : withoutMarks(block.text)
+            : "",
         )
         .filter((line: string) => line.trim())
         .join("\n");

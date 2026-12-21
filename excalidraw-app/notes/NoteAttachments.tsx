@@ -33,12 +33,15 @@ import {
   DEFAULT_CARD_WIDTH,
   getCardData,
   getCardRadius,
+  hasImage,
   isCardElement,
   isCardEmpty,
   layoutCard,
   parseMarkdown,
   svgToDataURL,
 } from "./formattedCard";
+import { isImageFile, resolveCardImages } from "./cardImages";
+import { openInBrowser } from "./textUrls";
 import { FormattedCardEditor } from "./FormattedCardEditor";
 import { CardEdges } from "./CardEdges";
 
@@ -76,12 +79,22 @@ const isWritable = (target: EventTarget | null) => {
   );
 };
 
-/** draws a card's picture: a new file each time, so the canvas shows it */
-const drawCard = (cardData: CardData) => {
-  const layout = layoutCard(cardData);
-  const data = { ...cardData, fileId: newFileId() };
+/**
+ * draws a card's picture: a new file each time, so the canvas shows it. Its
+ * photos are drawn for the theme (inverted for the dark one, which inverts
+ * the whole picture).
+ */
+const drawCard = (cardData: CardData, theme: "light" | "dark") => {
+  const fileId = newFileId();
+  const data: CardData = { ...cardData, fileId };
+  if (cardData.blocks.some(hasImage)) {
+    data.theme = theme;
+  } else {
+    delete data.theme;
+  }
+  const layout = layoutCard(data);
   const file: BinaryFileData = {
-    id: data.fileId,
+    id: fileId,
     mimeType: "image/svg+xml",
     dataURL: svgToDataURL(layout.svg) as BinaryFileData["dataURL"],
     created: Date.now(),
@@ -135,6 +148,8 @@ export const NoteAttachments = ({
     data: CardData;
   } | null>(null);
   const [position, setPosition] = useState<CardEditorPosition | null>(null);
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
   // a card selected: the editor's hint ("double click the image or press
   // Enter to crop the image") would be wrong, a double click edits it
@@ -214,10 +229,13 @@ export const NoteAttachments = ({
         layout,
         file,
         data: drawn,
-      } = drawCard({
-        ...data,
-        radius: cardRadius(element),
-      });
+      } = drawCard(
+        {
+          ...data,
+          radius: cardRadius(element),
+        },
+        themeRef.current,
+      );
       api.addFiles([file]);
       replaceElements(
         new Map([
@@ -242,7 +260,7 @@ export const NoteAttachments = ({
   const resizingRef = useRef(false);
   const resizeCard = useCallback(
     (card: CardElement, data: CardData, place: CardPlace) => {
-      const { file, data: drawn } = drawCard(data);
+      const { file, data: drawn } = drawCard(data, themeRef.current);
       api?.addFiles([file]);
       // the element as it is now (it followed the drag, with newer versions)
       const latest = api?.getSceneElements().find((e) => e.id === card.id);
@@ -287,6 +305,8 @@ export const NoteAttachments = ({
         const data = getCardData(element);
         return (
           (!!data.fileId && data.fileId !== element.fileId) ||
+          // its photos drawn for the other theme
+          (data.blocks.some(hasImage) && (data.theme ?? "light") !== theme) ||
           Math.abs(
             (cardRadius(element) ?? CARD_STYLE.radius) - getCardRadius(data),
           ) > 0.25
@@ -310,7 +330,7 @@ export const NoteAttachments = ({
     };
     update(api.getSceneElements(), api.getAppState());
     return api.onChange(update);
-  }, [api, updateCard]);
+  }, [api, updateCard, theme]);
 
   /** adds a card with its top left corner at a point of the canvas */
   const addCard = useCallback(
@@ -322,7 +342,7 @@ export const NoteAttachments = ({
       if (!api) {
         return null;
       }
-      const { layout, file, data: drawn } = drawCard(data);
+      const { layout, file, data: drawn } = drawCard(data, themeRef.current);
       api.addFiles([file]);
       const [element] = convertToExcalidrawElements([
         {
@@ -475,8 +495,32 @@ export const NoteAttachments = ({
       return cardAt(api.getSceneElements(), point.x, point.y);
     };
 
-    // a click on a box of a checklist checks it
+    // a click on a box of a checklist checks it; Cmd+click (macOS) or
+    // Ctrl+click on a link opens it in the browser
     const onPointerDown = (event: PointerEvent) => {
+      if (
+        event.button === 0 &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey
+      ) {
+        const hit = hitCard(event);
+        const link =
+          hit &&
+          layoutCard(getCardData(hit.element)).links.find(
+            (l) =>
+              hit.x >= l.x &&
+              hit.x <= l.x + l.width &&
+              hit.y >= l.y &&
+              hit.y <= l.y + l.height,
+          );
+        if (link) {
+          event.preventDefault();
+          event.stopPropagation();
+          openInBrowser(link.href);
+        }
+        return;
+      }
       if (
         event.button !== 0 ||
         event.shiftKey ||
@@ -658,8 +702,25 @@ export const NoteAttachments = ({
   );
 
   const addMarkdown = useCallback(
-    async (file: File, at: { x: number; y: number }) => {
-      const blocks = parseMarkdown(await file.text());
+    async (file: File, at: { x: number; y: number }, images: File[] = []) => {
+      let blocks = parseMarkdown(await file.text());
+      if (blocks.some((block) => block.type === "image")) {
+        api?.setToast({ message: `Abrindo as imagens de ${file.name}…` });
+        const result = await resolveCardImages(blocks, images);
+        blocks = result.blocks;
+        api?.setToast(
+          result.missing
+            ? {
+                message:
+                  result.missing === 1
+                    ? "Uma imagem não foi encontrada. Para trazer as imagens do seu computador, arraste-as junto com o .md."
+                    : `${result.missing} imagens não foram encontradas. Para trazer as imagens do seu computador, arraste-as junto com o .md.`,
+                duration: 6000,
+                closable: true,
+              }
+            : null,
+        );
+      }
       addCard(
         {
           v: 1,
@@ -671,7 +732,7 @@ export const NoteAttachments = ({
         { edit: false },
       );
     },
-    [addCard],
+    [api, addCard],
   );
 
   useEffect(() => {
@@ -707,7 +768,9 @@ export const NoteAttachments = ({
       setDragKind(null);
       const files = Array.from(event.dataTransfer?.files ?? []);
       const ours = files.filter((f) => isPdfFile(f) || isMarkdownFile(f));
-      if (!ours.length || ours.length !== files.length) {
+      // pictures dropped with a .md are its own (`![...](mapa.png)`)
+      const images = ours.some(isMarkdownFile) ? files.filter(isImageFile) : [];
+      if (!ours.length || ours.length + images.length !== files.length) {
         // anything else (images, scenes...) is the editor's
         return;
       }
@@ -721,7 +784,7 @@ export const NoteAttachments = ({
         if (isPdfFile(file)) {
           addPdf(file, at);
         } else {
-          addMarkdown(file, at);
+          addMarkdown(file, at, images);
         }
         at = { x: at.x + 40, y: at.y + 40 };
       }

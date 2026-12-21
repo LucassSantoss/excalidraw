@@ -8,7 +8,10 @@ import {
   getBulletShape,
   getCardRadius,
   getIndent,
+  hasImage,
+  isAtomicBlock,
   isListType,
+  isRuleLine,
   numberItems,
   parseMarkdown,
 } from "./formattedCard";
@@ -21,19 +24,32 @@ const PLACEHOLDERS: Record<CardBlockType, string> = {
   p: "Escreva aqui, ou comece com # * 1. []",
   h1: "Título",
   h2: "Subtítulo",
+  h3: "Subtítulo",
   ul: "Item",
   ol: "Item",
   todo: "Tarefa",
   code: "Código",
+  quote: "Citação",
+  hr: "",
+  table: "| coluna | coluna |",
+  image: "",
 };
+
+/** the blocks written on several lines (Enter makes a new line in them) */
+const MULTILINE_TYPES: CardBlockType[] = ["code", "table", "quote"];
 
 /**
  * Edits the blocks of a formatted text card, one editable line (block) per
  * paragraph, title or item. A prefix typed at the start of a plain line (or
  * of a list item, to switch kinds of list) turns it into what it asks for: "# " a title, "* " or "- " a list, "1. " a
  * numbered list, "[] " a checklist item (its box is clicked to check it),
- * "```" code. Tab makes an item of a list a sub-item of the one above it,
- * Shift+Tab takes it a level back out (its own sub-items go with it).
+ * "> " a quote, "```" code ("```js " with its language); "---" and Enter a
+ * horizontal rule, a line between "|" and Enter a table. Bold, italics,
+ * links... are written in Markdown (Cmd+B and Cmd+I write their marks) and
+ * the card draws them. Pictures and rules can't be edited, only removed
+ * (Backspace on the line after them). Tab makes an item of a list a sub-item
+ * of the one above it, Shift+Tab takes it a level back out (its own
+ * sub-items go with it).
  */
 const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
   const isList = (block: HTMLElement) =>
@@ -43,10 +59,30 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
       type: block.dataset.type as CardBlockType,
       indent: Number(block.dataset.indent ?? 0),
     });
+  const isMultiline = (block: HTMLElement) =>
+    MULTILINE_TYPES.includes(block.dataset.type as CardBlockType);
+  const isAtomic = (block: HTMLElement | null) =>
+    !!block && isAtomicBlock(block.dataset.type as CardBlockType);
+  /** the pictures and rules of the card, as they were */
+  const atomicBlocks = new WeakMap<HTMLElement, CardBlock>();
   const getText = (block: HTMLElement) =>
-    block.dataset.type === "code"
-      ? block.innerText.replace(/\n$/, "")
+    isAtomic(block)
+      ? ""
+      : isMultiline(block)
+      ? block.innerText.replace(/\n$/, "").replace(/\u00a0/g, " ")
       : (block.textContent ?? "").replace(/\u00a0/g, " ");
+  /** the next or previous block that takes text */
+  const editableSibling = (block: HTMLElement, forward: boolean) => {
+    let next = (
+      forward ? block.nextElementSibling : block.previousElementSibling
+    ) as HTMLElement | null;
+    while (next && isAtomic(next)) {
+      next = (
+        forward ? next.nextElementSibling : next.previousElementSibling
+      ) as HTMLElement | null;
+    }
+    return next;
+  };
 
   const placeCaret = (block: HTMLElement, atStart = false) => {
     block.focus();
@@ -176,8 +212,14 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     type: CardBlockType,
     text: string,
     done = false,
+    lang?: string,
   ) => {
     block.dataset.type = type;
+    if (type === "code" && lang) {
+      block.dataset.lang = lang;
+    } else if (type !== "code") {
+      delete block.dataset.lang;
+    }
     if (!isListType(type)) {
       setIndent(block, 0);
     }
@@ -197,17 +239,48 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
   const createBlock = (block: CardBlock, after?: Element | null) => {
     const element = document.createElement("div");
     element.className = "fcard-editor__block";
-    element.contentEditable = "true";
-    element.spellcheck = true;
     if (after) {
       after.after(element);
     } else {
       body.append(element);
     }
     element.dataset.type = block.type;
+    if (isAtomicBlock(block.type)) {
+      // a rule or a picture: shown, not edited
+      element.contentEditable = "false";
+      atomicBlocks.set(element, block);
+      if (block.type === "image") {
+        if (hasImage(block)) {
+          const image = document.createElement("img");
+          image.src = block.src!;
+          image.alt = block.text;
+          image.draggable = false;
+          if (block.imageWidth) {
+            image.style.width = `${block.imageWidth}px`;
+          }
+          element.append(image);
+        } else {
+          element.classList.add("is-missing");
+          element.textContent = `Imagem não encontrada: ${
+            block.text || block.src || "imagem"
+          }`;
+        }
+      }
+      return element;
+    }
+    element.contentEditable = "true";
+    element.spellcheck = true;
     setIndent(element, getIndent(block));
-    setContent(element, block.type, block.text, block.done);
+    setContent(element, block.type, block.text, block.done, block.lang);
     return element;
+  };
+
+  /** a rule (or a table, from a line between "|") made with Enter */
+  const replaceWith = (block: HTMLElement, next: CardBlock) => {
+    const created = createBlock(next, block);
+    block.remove();
+    renumber();
+    return created;
   };
 
   const blockOf = (node: EventTarget | null) =>
@@ -225,7 +298,13 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
       // in a list, a prefix of another kind switches the item ("[] " in a
       // bulleted list makes a checklist item); its own kind stays text
       if (prefixed && prefixed.type !== block.dataset.type) {
-        setContent(block, prefixed.type, prefixed.text, prefixed.done);
+        setContent(
+          block,
+          prefixed.type,
+          prefixed.text,
+          prefixed.done,
+          prefixed.lang,
+        );
         placeCaret(block);
         return;
       }
@@ -255,16 +334,69 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
       return;
     }
 
+    // Cmd+B and Cmd+I: the marks of bold and italics around the selection
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      (event.key === "b" || event.key === "i") &&
+      type !== "code" &&
+      type !== "table"
+    ) {
+      event.preventDefault();
+      const mark = event.key === "b" ? "**" : "*";
+      const selection = window.getSelection();
+      const selected = selection?.toString() ?? "";
+      document.execCommand("insertText", false, `${mark}${selected}${mark}`);
+      if (!selected && selection?.rangeCount) {
+        // the caret between the marks
+        for (let k = 0; k < mark.length; k++) {
+          selection.modify("move", "backward", "character");
+        }
+      }
+      return;
+    }
+
     if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      if (type === "code" && !event.shiftKey) {
-        // a new line in the code, or out of it on an empty last line
+      if (isMultiline(block) && !event.shiftKey) {
+        // a new line in the block, or out of it on an empty last line
         if (text.endsWith("\n") || (text === "" && offset === 0)) {
-          setContent(block, "code", text.replace(/\n$/, ""));
-          placeCaret(createBlock({ type: "p", text: "" }, block));
+          const kept = text.replace(/\n$/, "");
+          if (kept || type === "code") {
+            setContent(block, type, kept, false, block.dataset.lang);
+            placeCaret(createBlock({ type: "p", text: "" }, block));
+          } else {
+            setContent(block, "p", "");
+            placeCaret(block);
+          }
         } else {
           document.execCommand("insertText", false, "\n");
         }
+        return;
+      }
+      if (type === "p" && isRuleLine(text)) {
+        const rule = replaceWith(block, { type: "hr", text: "" });
+        placeCaret(createBlock({ type: "p", text: "" }, rule));
+        return;
+      }
+      if (type === "p" && /^\s*\|.*\|\s*$/.test(text)) {
+        // a table's first line: the line under its header follows, and the
+        // caret goes to the next line
+        const columns = Math.max(1, text.trim().split("|").length - 2);
+        const table = replaceWith(block, {
+          type: "table",
+          text: `${text.trim()}\n|${" --- |".repeat(columns)}`,
+        });
+        placeCaret(table);
+        document.execCommand("insertText", false, "\n");
+        return;
+      }
+      const fence = type === "p" && text.match(/^```([\w+#.-]*)\s*$/);
+      if (fence) {
+        // "```" or "```js" and Enter: a block of code
+        setContent(block, "code", "", false, fence[1] || undefined);
+        placeCaret(block);
         return;
       }
       if (isList(block) && !text.length) {
@@ -312,6 +444,13 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
         return;
       }
       const previous = block.previousElementSibling as HTMLElement | null;
+      if (isAtomic(previous)) {
+        // the rule or picture above goes
+        event.preventDefault();
+        previous!.remove();
+        renumber();
+        return;
+      }
       if (previous) {
         event.preventDefault();
         const previousText = getText(previous);
@@ -338,13 +477,13 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     }
 
     if (event.key === "ArrowUp" && offset === 0) {
-      const previous = block.previousElementSibling as HTMLElement | null;
+      const previous = editableSibling(block, false);
       if (previous) {
         event.preventDefault();
         placeCaret(previous);
       }
     } else if (event.key === "ArrowDown" && offset === text.length) {
-      const next = block.nextElementSibling as HTMLElement | null;
+      const next = editableSibling(block, true);
       if (next) {
         event.preventDefault();
         placeCaret(next, true);
@@ -360,7 +499,7 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
       return;
     }
     event.preventDefault();
-    if (!text.includes("\n") || block.dataset.type === "code") {
+    if (!text.includes("\n") || isMultiline(block)) {
       document.execCommand("insertText", false, text);
       return;
     }
@@ -368,12 +507,19 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     const pasted = parseMarkdown(text);
     if (!getText(block).length && pasted.length) {
       const [first, ...rest] = pasted;
-      setContent(block, first.type, first.text, first.done);
-      setIndent(block, getIndent(first));
-      refresh(block);
+      if (isAtomicBlock(first.type)) {
+        last = replaceWith(block, first);
+      } else {
+        setContent(block, first.type, first.text, first.done, first.lang);
+        setIndent(block, getIndent(first));
+        refresh(block);
+      }
       rest.forEach((b) => (last = createBlock(b, last)));
     } else {
       pasted.forEach((b) => (last = createBlock(b, last)));
+    }
+    if (isAtomic(last)) {
+      last = createBlock({ type: "p", text: "" }, last);
     }
     placeCaret(last);
   };
@@ -400,13 +546,21 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
 
   return {
     focusEnd: () => {
-      const last = body.lastElementChild as HTMLElement | null;
+      let last = body.lastElementChild as HTMLElement | null;
+      if (isAtomic(last)) {
+        // after a picture or a rule, a line to write on
+        last = createBlock({ type: "p", text: "" }, last);
+      }
       if (last) {
         placeCaret(last);
       }
     },
     getBlocks: (): CardBlock[] => {
       const result = allBlocks().map((block): CardBlock => {
+        const atomic = atomicBlocks.get(block);
+        if (atomic) {
+          return atomic;
+        }
         const type = block.dataset.type as CardBlockType;
         const indent = indentOf(block);
         return {
@@ -414,6 +568,8 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
           text: getText(block),
           ...(type === "todo" && { done: block.classList.contains("is-done") }),
           ...(indent > 0 && { indent }),
+          ...(type === "code" &&
+            block.dataset.lang && { lang: block.dataset.lang }),
         };
       });
       // empty lines and items at the end aren't kept (leaving a list with
@@ -421,6 +577,7 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
       while (
         result.length &&
         result[result.length - 1].type !== "code" &&
+        !isAtomicBlock(result[result.length - 1].type) &&
         !result[result.length - 1].text.trim()
       ) {
         result.pop();
@@ -553,6 +710,12 @@ export const FormattedCardEditor = ({
         </span>
         <span>
           <kbd>[]</kbd> tarefa
+        </span>
+        <span>
+          <kbd>&gt;</kbd> citação
+        </span>
+        <span>
+          <kbd>**</kbd> negrito
         </span>
         <span className="fcard-editor__close">
           <kbd>Esc</kbd> fechar

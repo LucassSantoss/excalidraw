@@ -80,15 +80,69 @@ describe("Markdown files", () => {
     );
     expect(blocks).toEqual([
       { type: "h1", text: "Plano do TCC" },
-      { type: "p", text: "Entrega da proposta: 20/02 continua aqui" },
+      // the marks stay: the card draws them formatted
+      { type: "p", text: "Entrega da **proposta**: `20/02` continua aqui" },
       { type: "h2", text: "Esta semana" },
       { type: "todo", text: "Escolher orientador", done: true },
-      { type: "todo", text: "Ler artigos", done: false },
+      {
+        type: "todo",
+        text: "Ler [artigos](https://exemplo.com)",
+        done: false,
+      },
       { type: "ul", text: "item" },
       { type: "ol", text: "Introdução" },
       { type: "ol", text: "Proposta" },
-      { type: "code", text: "yarn desktop:package\n  indentado" },
-      { type: "p", text: "citação" },
+      { type: "code", text: "yarn desktop:package\n  indentado", lang: "sh" },
+      { type: "hr", text: "" },
+      { type: "quote", text: "citação" },
+    ]);
+  });
+
+  it("reads quotes, rules, tables, pictures and deeper titles", () => {
+    const blocks = parseMarkdown(
+      [
+        "---",
+        "tags: viagem",
+        "---",
+        "### Roteiro",
+        "#### Sábado",
+        "> Lembrar de abastecer",
+        "> antes da serra.",
+        ">",
+        "> Outra parte",
+        "",
+        "| Dia | Passeio |",
+        "| --- | :---: |",
+        "| Sábado | Teleférico |",
+        "",
+        "![mapa da cidade](imgs/mapa%201.png)",
+        "[![logo](https://exemplo.com/logo.png)](https://exemplo.com)",
+        "***",
+        "Título com sublinhado",
+        "===",
+        "linha com quebra  ",
+        "e depois",
+        "- item",
+        "  continua o item",
+      ].join("\n"),
+    );
+    expect(blocks).toEqual([
+      { type: "h3", text: "Roteiro" },
+      { type: "h3", text: "Sábado" },
+      {
+        type: "quote",
+        text: "Lembrar de abastecer antes da serra.\nOutra parte",
+      },
+      {
+        type: "table",
+        text: "| Dia | Passeio |\n| --- | :---: |\n| Sábado | Teleférico |",
+      },
+      { type: "image", text: "mapa da cidade", src: "imgs/mapa%201.png" },
+      { type: "image", text: "logo", src: "https://exemplo.com/logo.png" },
+      { type: "hr", text: "" },
+      { type: "h1", text: "Título com sublinhado" },
+      { type: "p", text: "linha com quebra\ne depois" },
+      { type: "ul", text: "item continua o item" },
     ]);
   });
 

@@ -4,6 +4,7 @@ import { createFoldersRoutes } from "./foldersRoutes.mts";
 import { getErrorStatus, HttpError, sendJSON } from "./http.mts";
 import { createLibraryRoutes } from "./libraryRoutes.mts";
 import { createNotesRoutes } from "./notesRoutes.mts";
+import { createWebImageRoutes } from "./webImageRoutes.mts";
 
 import type { RouteRequest } from "./http.mts";
 import type { ColorDefaultsService } from "../../application/colorDefaultsService.mts";
@@ -14,7 +15,7 @@ import type { NotesService } from "../../application/notesService.mts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const API_PATH =
-  /^\/api\/(notes|folders|library|color-defaults|database)(\/|\?|$)/;
+  /^\/api\/(notes|folders|library|color-defaults|database|web-image)(\/|\?|$)/;
 
 /**
  * Connect-style middleware serving `/api/*`; other requests go to `next`.
@@ -26,12 +27,15 @@ export const createApiHandler = (services: {
   library: LibraryService;
   colorDefaults: ColorDefaultsService;
   database: DatabaseService;
+  /** how pictures on the web are fetched (tests pass their own) */
+  fetch?: typeof fetch;
 }) => {
   const notesRoutes = createNotesRoutes(services.notes);
   const foldersRoutes = createFoldersRoutes(services.folders);
   const libraryRoutes = createLibraryRoutes(services.library);
   const colorDefaultsRoutes = createColorDefaultsRoutes(services.colorDefaults);
   const databaseRoutes = createDatabaseRoutes(services.database);
+  const webImageRoutes = createWebImageRoutes(services.fetch);
 
   const route = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -58,6 +62,9 @@ export const createApiHandler = (services: {
     }
     if (resource === "notes") {
       return notesRoutes(request);
+    }
+    if (resource === "web-image" && !id) {
+      return webImageRoutes(request);
     }
     throw new HttpError(404, "not found");
   };
