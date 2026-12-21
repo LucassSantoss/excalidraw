@@ -23,6 +23,11 @@ export type CardBlock = {
   text: string;
   /** a checked item of a checklist */
   done?: boolean;
+  /**
+   * how deep an item of a list is nested (a sub-item is 1, its own sub-item
+   * 2...); left out at the first level and on other blocks
+   */
+  indent?: number;
 };
 
 export type CardData = {
@@ -60,6 +65,45 @@ export const isCardElement = (
 
 export const getCardData = (element: CardElement): CardData =>
   element.customData[CARD_KEY];
+
+/** how deep a list can nest (Tab in the editor stops there) */
+export const MAX_INDENT = 4;
+
+const LIST_TYPES: readonly CardBlockType[] = ["ul", "ol", "todo"];
+
+export const isListType = (type: CardBlockType) => LIST_TYPES.includes(type);
+
+/** how deep a block is nested (only items of a list are) */
+export const getIndent = (block: { type: CardBlockType; indent?: number }) =>
+  isListType(block.type)
+    ? Math.max(0, Math.min(MAX_INDENT, Math.floor(block.indent ?? 0)))
+    : 0;
+
+/**
+ * the number of each item of a numbered list (0 for the other blocks): each
+ * level counts on its own, and a list nested under an item starts again
+ */
+export const numberItems = (
+  blocks: readonly { type: CardBlockType; indent?: number }[],
+): number[] => {
+  // the number of the last item at each level, 0 when it wasn't numbered
+  const counters: number[] = [];
+  return blocks.map((block) => {
+    if (!isListType(block.type)) {
+      counters.length = 0;
+      return 0;
+    }
+    const level = getIndent(block);
+    // a deeper list ends with an item above it
+    counters.length = level + 1;
+    counters[level] = block.type === "ol" ? (counters[level] ?? 0) + 1 : 0;
+    return counters[level];
+  });
+};
+
+/** the marker of a bulleted item at each level: a dot, a ring, a square */
+export const getBulletShape = (indent: number) =>
+  (["disc", "circle", "square"] as const)[indent % 3];
 
 export const isCardEmpty = (data: CardData) =>
   !data.title && data.blocks.every((block) => !block.text.trim());
@@ -125,6 +169,24 @@ export const parseMarkdown = (markdown: string): CardBlock[] => {
   const blocks: CardBlock[] = [];
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   let paragraph: string[] = [];
+  // the columns where the open items of a list start, to know how deep the
+  // next item is (an item further in than the one before it is its sub-item)
+  const listColumns: number[] = [];
+  const levelOf = (line: string) => {
+    const column = (line.match(/^[ \t]*/)?.[0] ?? "").replace(
+      /\t/g,
+      "    ",
+    ).length;
+    while (
+      listColumns.length &&
+      listColumns[listColumns.length - 1] >= column
+    ) {
+      listColumns.pop();
+    }
+    const level = Math.min(listColumns.length, MAX_INDENT);
+    listColumns.push(column);
+    return level ? { indent: level } : {};
+  };
   const endParagraph = () => {
     if (paragraph.length) {
       blocks.push({ type: "p", text: stripInline(paragraph.join(" ")) });
@@ -136,6 +198,7 @@ export const parseMarkdown = (markdown: string): CardBlock[] => {
     const line = lines[i];
     if (/^\s*```/.test(line)) {
       endParagraph();
+      listColumns.length = 0;
       const code: string[] = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) {
         code.push(lines[i]);
@@ -155,6 +218,7 @@ export const parseMarkdown = (markdown: string): CardBlock[] => {
     let match = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
     if (match) {
       endParagraph();
+      listColumns.length = 0;
       blocks.push({
         type: match[1].length === 1 ? "h1" : "h2",
         text: stripInline(match[2]),
@@ -168,22 +232,32 @@ export const parseMarkdown = (markdown: string): CardBlock[] => {
         type: "todo",
         text: stripInline(match[2]),
         done: /x/i.test(match[1] ?? ""),
+        ...levelOf(line),
       });
       continue;
     }
     match = line.match(/^\s*[-*+]\s+(.*)$/);
     if (match) {
       endParagraph();
-      blocks.push({ type: "ul", text: stripInline(match[1]) });
+      blocks.push({
+        type: "ul",
+        text: stripInline(match[1]),
+        ...levelOf(line),
+      });
       continue;
     }
     match = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (match) {
       endParagraph();
-      blocks.push({ type: "ol", text: stripInline(match[1]) });
+      blocks.push({
+        type: "ol",
+        text: stripInline(match[1]),
+        ...levelOf(line),
+      });
       continue;
     }
     match = line.match(/^\s*>\s?(.*)$/);
+    listColumns.length = 0;
     paragraph.push(match ? match[1] : line.trim());
   }
   endParagraph();
@@ -192,21 +266,22 @@ export const parseMarkdown = (markdown: string): CardBlock[] => {
 
 /** the card as Markdown (what it would be as a .md file) */
 export const toMarkdown = (data: CardData) => {
-  let number = 0;
+  const numbers = numberItems(data.blocks);
   return data.blocks
-    .map((block) => {
-      number = block.type === "ol" ? number + 1 : 0;
+    .map((block, index) => {
+      // four spaces a level: enough to nest under "- " and "1. " alike
+      const nest = "    ".repeat(getIndent(block));
       switch (block.type) {
         case "h1":
           return `# ${block.text}`;
         case "h2":
           return `## ${block.text}`;
         case "ul":
-          return `- ${block.text}`;
+          return `${nest}- ${block.text}`;
         case "ol":
-          return `${number}. ${block.text}`;
+          return `${nest}${numbers[index]}. ${block.text}`;
         case "todo":
-          return `- [${block.done ? "x" : " "}] ${block.text}`;
+          return `${nest}- [${block.done ? "x" : " "}] ${block.text}`;
         case "code":
           return `\`\`\`\n${block.text}\n\`\`\``;
         default:
@@ -232,6 +307,8 @@ export const CARD_STYLE = {
   header: 36,
   radius: 14,
   indent: 26,
+  /** how much further in each level of a nested list starts */
+  nest: 24,
   box: 16,
   codePad: 10,
   blocks: {
@@ -380,18 +457,20 @@ export const layoutCard = (
   }
 
   y += S.padTop;
-  let number = 0;
+  const numbers = numberItems(data.blocks);
   data.blocks.forEach((block, index) => {
     const style = S.blocks[block.type];
     const font = fontOf(block.type);
-    number = block.type === "ol" ? number + 1 : 0;
+    const number = numbers[index];
+    const level = getIndent(block);
+    // where the item's marker starts (further in for a sub-item)
+    const markerX = S.padX + level * S.nest;
     if (index > 0 || data.title) {
       y += style.gap;
     } else if (block.type === "code") {
       y += 2;
     }
-    const isList = ["ul", "ol", "todo"].includes(block.type);
-    const left = S.padX + (isList ? S.indent : 0);
+    const left = isListType(block.type) ? markerX + S.indent : S.padX;
     const innerPad = block.type === "code" ? S.codePad : 0;
     const textWidth = width - left - S.padX - innerPad * 2;
     const lines = wrapText(block.text, textWidth, font, measure);
@@ -409,19 +488,30 @@ export const layoutCard = (
     }
     const firstMiddle = y + style.line / 2;
     if (block.type === "ul") {
+      const shape = getBulletShape(level);
       parts.push(
-        `<circle cx="${S.padX + 10}" cy="${firstMiddle}" r="2.6" fill="${
-          C.fg
-        }"/>`,
+        shape === "square"
+          ? `<rect x="${markerX + 7.6}" y="${
+              firstMiddle - 2.4
+            }" width="4.8" height="4.8" fill="${C.fg}"/>`
+          : shape === "circle"
+          ? `<circle cx="${
+              markerX + 10
+            }" cy="${firstMiddle}" r="2" fill="none" stroke="${
+              C.fg
+            }" stroke-width="1.2"/>`
+          : `<circle cx="${markerX + 10}" cy="${firstMiddle}" r="2.6" fill="${
+              C.fg
+            }"/>`,
       );
     } else if (block.type === "ol") {
       parts.push(
-        `<text x="${S.padX + 2}" y="${baseline(0)}" font-family="${escapeXml(
+        `<text x="${markerX + 2}" y="${baseline(0)}" font-family="${escapeXml(
           CARD_FONT,
         )}" font-size="${style.size}" fill="${C.fg}">${number}.</text>`,
       );
     } else if (block.type === "todo") {
-      const bx = S.padX + 2;
+      const bx = markerX + 2;
       const by = firstMiddle - S.box / 2;
       boxes.push({ block: index, x: bx, y: by, size: S.box });
       parts.push(

@@ -102,7 +102,7 @@
     &[data-type="todo"].is-empty::after {
       position: absolute;
       top: 0;
-      left: 26px;
+      left: calc(var(--fcard-nest, 0px) + 26px);
     }
 
     // the hint of a plain line ("Escreva aqui, ou comece com # * 1. []")
@@ -130,27 +130,44 @@
       margin-top: 0;
     }
 
+    // a sub-item (Tab) starts further in: `--fcard-nest` is its level ×
+    // `CARD_STYLE.nest`
     &[data-type="ul"],
     &[data-type="ol"],
     &[data-type="todo"] {
-      padding-left: 26px;
+      padding-left: calc(var(--fcard-nest, 0px) + 26px);
     }
 
     &[data-type="ul"]::before {
       content: "";
       position: absolute;
-      left: 7.4px;
+      left: calc(var(--fcard-nest, 0px) + 7.4px);
       top: 9.4px;
+      box-sizing: border-box;
       width: 5.2px;
       height: 5.2px;
       border-radius: 50%;
       background: var(--fcard-fg);
     }
 
+    // the bullets of the next levels: a ring, then a square
+    &[data-bullet="circle"]::before {
+      border: 1.2px solid var(--fcard-fg);
+      background: none;
+    }
+
+    &[data-bullet="square"]::before {
+      left: calc(var(--fcard-nest, 0px) + 7.6px);
+      top: 9.6px;
+      width: 4.8px;
+      height: 4.8px;
+      border-radius: 0;
+    }
+
     &[data-type="ol"]::before {
       content: attr(data-number);
       position: absolute;
-      left: 2px;
+      left: calc(var(--fcard-nest, 0px) + 2px);
     }
 
     &[data-type="code"] {
@@ -172,7 +189,7 @@
 
   &__box {
     position: absolute;
-    left: 2px;
+    left: calc(var(--fcard-nest, 0px) + 2px);
     top: 4px;
     box-sizing: border-box;
     width: 16px;
