@@ -6,7 +6,6 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import { FONT_FAMILY } from "@excalidraw/common";
-import { getCornerRadius } from "@excalidraw/element";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -29,6 +28,8 @@ import {
 import {
   CARD_KEY,
   CARD_STYLE,
+  cardRadius,
+  cardScale,
   DEFAULT_CARD_WIDTH,
   getCardData,
   getCardRadius,
@@ -39,8 +40,10 @@ import {
   svgToDataURL,
 } from "./formattedCard";
 import { FormattedCardEditor } from "./FormattedCardEditor";
+import { CardEdges } from "./CardEdges";
 
 import type { CardEditorPosition } from "./FormattedCardEditor";
+import type { CardPlace } from "./CardEdges";
 import type { CardData, CardElement } from "./formattedCard";
 
 /** the key that makes a formatted text card where the mouse is */
@@ -85,24 +88,6 @@ const drawCard = (cardData: CardData) => {
   };
   return { layout, file, data };
 };
-
-/** the card's scale on the canvas (it may have been resized) */
-const cardScale = (element: CardElement) =>
-  element.width / getCardData(element).width || 1;
-
-/**
- * the radius the card's corners are drawn with, in the units of its width:
- * with round edges the canvas cuts the picture to the element's corners, so
- * the picture's border follows them (none: the card's own corners)
- */
-const cardRadius = (element: CardElement) =>
-  element.roundness
-    ? Math.round(
-        (getCornerRadius(Math.min(element.width, element.height), element) /
-          cardScale(element)) *
-          10,
-      ) / 10
-    : undefined;
 
 /** the topmost card at a point of the canvas, and the point in its units */
 const cardAt = (
@@ -253,6 +238,33 @@ export const NoteAttachments = ({
     [api, replaceElements],
   );
 
+  /** a card's sides dragged: its new size, drawn again */
+  const resizingRef = useRef(false);
+  const resizeCard = useCallback(
+    (card: CardElement, data: CardData, place: CardPlace) => {
+      const { file, data: drawn } = drawCard(data);
+      api?.addFiles([file]);
+      // the element as it is now (it followed the drag, with newer versions)
+      const latest = api?.getSceneElements().find((e) => e.id === card.id);
+      const element = isCardElement(latest) ? latest : card;
+      replaceElements(
+        new Map([
+          [
+            element.id,
+            newElementWith(element, {
+              ...place,
+              fileId: file.id,
+              status: "saved",
+              customData: { ...element.customData, [CARD_KEY]: drawn },
+            }),
+          ],
+        ]),
+      );
+      return file.dataURL;
+    },
+    [api, replaceElements],
+  );
+
   // a card's edges turned round or sharp (or a round card resized): its
   // picture drawn again with corners that follow the element's. Also a
   // picture that doesn't match its card's data (after undo).
@@ -265,7 +277,7 @@ export const NoteAttachments = ({
       elements: readonly ExcalidrawElement[],
       appState: AppState,
     ) => {
-      if (pending || appState.isResizing) {
+      if (pending || appState.isResizing || resizingRef.current) {
         return;
       }
       const stale = elements.filter((element): element is CardElement => {
@@ -728,6 +740,14 @@ export const NoteAttachments = ({
 
   return (
     <>
+      <CardEdges
+        api={api}
+        containerRef={containerRef}
+        theme={theme}
+        editingId={editing?.id ?? null}
+        resizingRef={resizingRef}
+        onResize={resizeCard}
+      />
       <FormattedTextButton
         api={api}
         containerRef={containerRef}

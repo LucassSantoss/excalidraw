@@ -9,6 +9,8 @@
  * drawn over it stays on top of it, and it exports like any image. It's
  * edited in an editor laid over it (`FormattedCardEditor`).
  */
+import { getCornerRadius } from "@excalidraw/element";
+
 import type {
   ExcalidrawElement,
   ExcalidrawImageElement,
@@ -37,6 +39,12 @@ export type CardData = {
   blocks: CardBlock[];
   /** the width the card is laid out at (the element may be scaled) */
   width: number;
+  /**
+   * the height it was given by dragging its top or bottom edge, in the units
+   * of `width` (none: as tall as its text). Never shorter than its text: the
+   * card grows when the text needs more room.
+   */
+  height?: number;
   /**
    * the radius of its corners, in the units of `width`, when the element has
    * round edges (the canvas cuts the picture to the element's own round
@@ -104,6 +112,29 @@ export const numberItems = (
 /** the marker of a bulleted item at each level: a dot, a ring, a square */
 export const getBulletShape = (indent: number) =>
   (["disc", "circle", "square"] as const)[indent % 3];
+
+/** the card's scale on the canvas (it may have been resized) */
+export const cardScale = (element: CardElement) =>
+  element.width / getCardData(element).width || 1;
+
+/**
+ * the radius the card's corners are drawn with, in the units of its width:
+ * with round edges the canvas cuts the picture to the element's corners, so
+ * the picture's border follows them (none: the card's own corners). For a
+ * size other than the element's own, `width` and `height` (on the canvas).
+ */
+export const cardRadius = (
+  element: CardElement,
+  width = element.width,
+  height = element.height,
+) =>
+  element.roundness
+    ? Math.round(
+        (getCornerRadius(Math.min(width, height), element) /
+          cardScale(element)) *
+          10,
+      ) / 10
+    : undefined;
 
 export const isCardEmpty = (data: CardData) =>
   !data.title && data.blocks.every((block) => !block.text.trim());
@@ -390,6 +421,8 @@ export const wrapText = (
 
 export type CardLayout = {
   height: number;
+  /** the height its text needs (`height` is never less) */
+  contentHeight: number;
   /** where each checklist box is, in the card's own units */
   boxes: { block: number; x: number; y: number; size: number }[];
   svg: string;
@@ -554,14 +587,15 @@ export const layoutCard = (
     y += blockHeight;
   });
   y += S.padBottom;
-  const height = Math.max(Math.ceil(y), data.title ? S.header + 40 : 48);
+  const contentHeight = Math.max(Math.ceil(y), data.title ? S.header + 40 : 48);
+  const height = Math.max(contentHeight, Math.round(data.height ?? 0));
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect x="0.5" y="0.5" width="${
     width - 1
   }" height="${height - 1}" rx="${S.radius}" fill="${C.bg}" stroke="${
     C.line
   }"/>${parts.join("")}</svg>`;
-  return { height, boxes, svg };
+  return { height, contentHeight, boxes, svg };
 };
 
 /** shortens a text with "…" to fit in `width` */
