@@ -1,7 +1,17 @@
 import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-import { applyPrefix, getCardRadius, parseMarkdown } from "./formattedCard";
+import {
+  CARD_STYLE,
+  MAX_INDENT,
+  applyPrefix,
+  getBulletShape,
+  getCardRadius,
+  getIndent,
+  isListType,
+  numberItems,
+  parseMarkdown,
+} from "./formattedCard";
 
 import "./FormattedCardEditor.scss";
 
@@ -17,18 +27,22 @@ const PLACEHOLDERS: Record<CardBlockType, string> = {
   code: "Código",
 };
 
-const LIST_TYPES: CardBlockType[] = ["ul", "ol", "todo"];
-
 /**
  * Edits the blocks of a formatted text card, one editable line (block) per
  * paragraph, title or item. A prefix typed at the start of a plain line (or
  * of a list item, to switch kinds of list) turns it into what it asks for: "# " a title, "* " or "- " a list, "1. " a
  * numbered list, "[] " a checklist item (its box is clicked to check it),
- * "```" code.
+ * "```" code. Tab makes an item of a list a sub-item of the one above it,
+ * Shift+Tab takes it a level back out (its own sub-items go with it).
  */
 const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
   const isList = (block: HTMLElement) =>
-    LIST_TYPES.includes(block.dataset.type as CardBlockType);
+    isListType(block.dataset.type as CardBlockType);
+  const indentOf = (block: HTMLElement) =>
+    getIndent({
+      type: block.dataset.type as CardBlockType,
+      indent: Number(block.dataset.indent ?? 0),
+    });
   const getText = (block: HTMLElement) =>
     block.dataset.type === "code"
       ? block.innerText.replace(/\n$/, "")
@@ -66,16 +80,76 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     return before.toString().length;
   };
 
+  const allBlocks = () =>
+    Array.from(body.querySelectorAll<HTMLElement>(".fcard-editor__block"));
+
+  /** numbers the numbered items, and shapes the bullets of each level */
   const renumber = () => {
-    let number = 0;
-    body.querySelectorAll<HTMLElement>(".fcard-editor__block").forEach((b) => {
-      number = b.dataset.type === "ol" ? number + 1 : 0;
-      if (number) {
-        b.dataset.number = `${number}.`;
+    const blocks = allBlocks();
+    const numbers = numberItems(
+      blocks.map((b) => ({
+        type: b.dataset.type as CardBlockType,
+        indent: indentOf(b),
+      })),
+    );
+    blocks.forEach((b, index) => {
+      if (numbers[index]) {
+        b.dataset.number = `${numbers[index]}.`;
       } else {
         delete b.dataset.number;
       }
+      if (b.dataset.type === "ul") {
+        b.dataset.bullet = getBulletShape(indentOf(b));
+      } else {
+        delete b.dataset.bullet;
+      }
     });
+  };
+
+  const setIndent = (block: HTMLElement, indent: number) => {
+    const level = isList(block) ? Math.max(0, Math.min(MAX_INDENT, indent)) : 0;
+    if (level) {
+      block.dataset.indent = String(level);
+      block.style.setProperty("--fcard-nest", `${level * CARD_STYLE.nest}px`);
+    } else {
+      delete block.dataset.indent;
+      block.style.removeProperty("--fcard-nest");
+    }
+  };
+
+  /**
+   * takes an item of a list a level further in (as a sub-item of the item
+   * above it, so never more than one level deeper than that one) or back out,
+   * with its own sub-items; false when it can't go there
+   */
+  const changeIndent = (block: HTMLElement, delta: 1 | -1) => {
+    if (!isList(block)) {
+      return false;
+    }
+    const level = indentOf(block);
+    const previous = block.previousElementSibling as HTMLElement | null;
+    const target =
+      delta > 0
+        ? Math.min(
+            level + 1,
+            MAX_INDENT,
+            previous && isList(previous) ? indentOf(previous) + 1 : 0,
+          )
+        : level - 1;
+    if (target < 0 || target === level || (delta > 0 && target < level)) {
+      return false;
+    }
+    const moving = [block];
+    for (
+      let next = block.nextElementSibling as HTMLElement | null;
+      next && isList(next) && indentOf(next) > level;
+      next = next.nextElementSibling as HTMLElement | null
+    ) {
+      moving.push(next);
+    }
+    moving.forEach((b) => setIndent(b, indentOf(b) + target - level));
+    refresh(block);
+    return true;
   };
 
   const refresh = (block: HTMLElement) => {
@@ -104,6 +178,9 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     done = false,
   ) => {
     block.dataset.type = type;
+    if (!isListType(type)) {
+      setIndent(block, 0);
+    }
     block.classList.toggle("is-done", type === "todo" && done);
     block.textContent = text;
     if (type === "todo") {
@@ -127,6 +204,8 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     } else {
       body.append(element);
     }
+    element.dataset.type = block.type;
+    setIndent(element, getIndent(block));
     setContent(element, block.type, block.text, block.done);
     return element;
   };
@@ -163,6 +242,19 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     const type = block.dataset.type as CardBlockType;
     const offset = caretOffset(block);
 
+    // Tab never leaves the card: in a list it nests the item (Shift+Tab
+    // takes it back out)
+    if (
+      event.key === "Tab" &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      changeIndent(block, event.shiftKey ? -1 : 1);
+      return;
+    }
+
     if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
       if (type === "code" && !event.shiftKey) {
@@ -176,6 +268,10 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
         return;
       }
       if (isList(block) && !text.length) {
+        // an empty sub-item goes a level out, an empty item leaves the list
+        if (changeIndent(block, -1)) {
+          return;
+        }
         setContent(block, "p", "");
         placeCaret(block);
         return;
@@ -192,7 +288,9 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
         );
       }
       const next = createBlock(
-        { type: isList(block) ? type : "p", text: rest },
+        isList(block)
+          ? { type, text: rest, indent: indentOf(block) }
+          : { type: "p", text: rest },
         block,
       );
       placeCaret(next, true);
@@ -200,6 +298,12 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     }
 
     if (event.key === "Backspace" && offset === 0) {
+      if (isList(block) && indentOf(block) > 0) {
+        // a sub-item a level out first
+        event.preventDefault();
+        changeIndent(block, -1);
+        return;
+      }
       if (type !== "p") {
         // a formatted line back to plain text
         event.preventDefault();
@@ -265,6 +369,8 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
     if (!getText(block).length && pasted.length) {
       const [first, ...rest] = pasted;
       setContent(block, first.type, first.text, first.done);
+      setIndent(block, getIndent(first));
+      refresh(block);
       rest.forEach((b) => (last = createBlock(b, last)));
     } else {
       pasted.forEach((b) => (last = createBlock(b, last)));
@@ -300,14 +406,14 @@ const createBlocksEditor = (body: HTMLElement, blocks: CardBlock[]) => {
       }
     },
     getBlocks: (): CardBlock[] => {
-      const result = Array.from(
-        body.querySelectorAll<HTMLElement>(".fcard-editor__block"),
-      ).map((block) => {
+      const result = allBlocks().map((block): CardBlock => {
         const type = block.dataset.type as CardBlockType;
+        const indent = indentOf(block);
         return {
           type,
           text: getText(block),
           ...(type === "todo" && { done: block.classList.contains("is-done") }),
+          ...(indent > 0 && { indent }),
         };
       });
       // empty lines and items at the end aren't kept (leaving a list with

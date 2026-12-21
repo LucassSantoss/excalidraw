@@ -2,13 +2,14 @@ import {
   applyPrefix,
   isCardEmpty,
   layoutCard,
+  numberItems,
   parseMarkdown,
   toMarkdown,
   wrapText,
 } from "../notes/formattedCard";
 import { isMarkdownFile, isPdfFile } from "../notes/attachments";
 
-import type { CardData, MeasureText } from "../notes/formattedCard";
+import type { CardBlock, CardData, MeasureText } from "../notes/formattedCard";
 
 // every character 8px wide, whatever the font
 const measure: MeasureText = (text) => text.length * 8;
@@ -100,6 +101,61 @@ describe("Markdown files", () => {
     expect(toMarkdown(data)).toBe("# A\n- b\n1. c\n2. d\n- [x] e\ntexto");
   });
 
+  it("reads sub-items from their indentation, and writes them back", () => {
+    const blocks = parseMarkdown(
+      [
+        "- Mercado",
+        "  - frutas",
+        "\t- [x] banana",
+        "    1. um",
+        "    2. dois",
+        "- Farmácia",
+        "        - fundo demais vira só um nível abaixo",
+        "1. Volta",
+      ].join("\n"),
+    );
+    expect(blocks).toEqual([
+      { type: "ul", text: "Mercado" },
+      { type: "ul", text: "frutas", indent: 1 },
+      { type: "todo", text: "banana", done: true, indent: 2 },
+      { type: "ol", text: "um", indent: 2 },
+      { type: "ol", text: "dois", indent: 2 },
+      { type: "ul", text: "Farmácia" },
+      { type: "ul", text: "fundo demais vira só um nível abaixo", indent: 1 },
+      { type: "ol", text: "Volta" },
+    ]);
+    const markdown = toMarkdown({ v: 1, width: 440, blocks });
+    expect(markdown).toBe(
+      [
+        "- Mercado",
+        "    - frutas",
+        "        - [x] banana",
+        "        1. um",
+        "        2. dois",
+        "- Farmácia",
+        "    - fundo demais vira só um nível abaixo",
+        "1. Volta",
+      ].join("\n"),
+    );
+    expect(parseMarkdown(markdown)).toEqual(blocks);
+  });
+
+  it("numbers each level on its own", () => {
+    expect(
+      numberItems([
+        { type: "ol", text: "" },
+        { type: "ol", text: "", indent: 1 },
+        { type: "ol", text: "", indent: 1 },
+        { type: "ol", text: "" },
+        { type: "ol", text: "", indent: 1 },
+        { type: "ul", text: "", indent: 1 },
+        { type: "ol", text: "", indent: 1 },
+        { type: "p", text: "" },
+        { type: "ol", text: "" },
+      ] as CardBlock[]),
+    ).toEqual([1, 1, 2, 2, 1, 0, 1, 0, 1]);
+  });
+
   it("knows the files", () => {
     const file = (name: string, type = "") => new File([""], name, { type });
     expect(isMarkdownFile(file("plano.md"))).toBe(true);
@@ -162,6 +218,31 @@ describe("drawing the card", () => {
     expect(texts).toEqual(
       expect.arrayContaining(["testar <no> Mac & Windows", "1.", "2."]),
     );
+  });
+
+  it("draws sub-items further in, with their own markers", () => {
+    const nested = (indent: number): CardData => ({
+      v: 1,
+      width: 440,
+      blocks: [
+        { type: "ul", text: "a" },
+        { type: "todo", text: "b", indent },
+        { type: "ul", text: "c", indent },
+      ],
+    });
+    const flat = layoutCard(nested(0), measure);
+    const deep = layoutCard(nested(1), measure);
+    expect(deep.boxes[0].x - flat.boxes[0].x).toBe(24);
+    const doc = new DOMParser().parseFromString(deep.svg, "image/svg+xml");
+    const textX = (text: string) =>
+      Number(
+        Array.from(doc.querySelectorAll("text"))
+          .find((t) => t.textContent === text)
+          ?.getAttribute("x"),
+      );
+    expect(textX("c") - textX("a")).toBe(24);
+    // a ring at the second level
+    expect(doc.querySelector('circle[fill="none"]')).not.toBeNull();
   });
 
   it("an empty card", () => {
