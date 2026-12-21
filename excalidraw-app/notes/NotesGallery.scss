@@ -197,10 +197,13 @@
     gap: 0.375rem;
     min-width: 0;
     // a path that still doesn't fit is cut, never drawn over the search
-    // (the padding keeps the keyboard's focus ring)
+    // (the padding keeps the keyboard's focus ring, and on the left the
+    // whole of "Minhas notas": its hover fill and its dashed drop border
+    // start 0.5rem before its text, which lines up with the root's title;
+    // the extra room reaches just to the ← → capsule, the header's gap)
     overflow: hidden;
-    margin: -3px;
-    padding: 3px;
+    margin: -3px -3px -3px calc(-0.5rem - 2px);
+    padding: 3px 3px 3px calc(0.5rem + 2px);
 
     > svg {
       flex-shrink: 0;
@@ -364,6 +367,12 @@
     &:focus-visible {
       outline: 2px solid var(--notes-primary);
       outline-offset: 2px;
+    }
+
+    // on the path the ring hugs the dashed border, so the path's edge never
+    // cuts it
+    &.notes-gallery__crumb:focus-visible {
+      outline-offset: 0;
     }
   }
 
