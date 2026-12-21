@@ -6,8 +6,20 @@ import {
 } from "@excalidraw/excalidraw";
 import { cleanAppStateForExport } from "@excalidraw/excalidraw/appState";
 
-import type { ExcalidrawElement } from "@excalidraw/element/types";
-import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawElement, FileId } from "@excalidraw/element/types";
+import type {
+  AppState,
+  BinaryFileData,
+  BinaryFiles,
+} from "@excalidraw/excalidraw/types";
+
+import {
+  getCardData,
+  hasImage,
+  isCardElement,
+  layoutCard,
+  svgToDataURL,
+} from "./formattedCard";
 
 const THUMBNAIL_MAX_SIZE = 480;
 
@@ -24,18 +36,38 @@ export const renderThumbnail = async ({
   appState: Partial<AppState>;
   files: BinaryFiles;
 }) => {
-  const visibleElements = getNonDeletedElements(
-    restoreElements(elements, null),
-  );
+  let visibleElements = getNonDeletedElements(restoreElements(elements, null));
   if (!visibleElements.length) {
     return null;
   }
+  // thumbnails are light: a card whose photos were drawn for the dark theme
+  // (inverted, for its filter) is drawn again for the light one
+  const lightFiles: BinaryFiles = { ...files };
+  visibleElements = visibleElements.map((element) => {
+    if (!isCardElement(element)) {
+      return element;
+    }
+    const data = getCardData(element);
+    if (data.theme !== "dark" || !data.blocks.some(hasImage)) {
+      return element;
+    }
+    const fileId = `${element.fileId}-light` as FileId;
+    lightFiles[fileId] = {
+      id: fileId,
+      mimeType: "image/svg+xml",
+      dataURL: svgToDataURL(
+        layoutCard({ ...data, theme: "light" }).svg,
+      ) as BinaryFileData["dataURL"],
+      created: Date.now(),
+    };
+    return { ...element, fileId };
+  });
   const blob = await exportScene({
     type: "png",
     data: {
       elements: visibleElements,
       appState: cleanAppStateForExport(appState),
-      files,
+      files: lightFiles,
     },
     config: { maxWidthOrHeight: THUMBNAIL_MAX_SIZE, padding: 16 },
   });

@@ -85,6 +85,14 @@ A pasta **Modelos** (`kind: "templates"`) guarda os modelos de nota: notas comun
 
 A pasta **Favoritas** não existe no banco nem em `/api/folders`: a galeria lista nela as notas com `isFavorite` de todas as pastas, e a mostra só enquanto houver alguma.
 
+### Imagens da web (cartões de texto)
+
+| Método | Rota | Resposta |
+| --- | --- | --- |
+| GET | `/api/web-image?url=<endereço>` | a imagem, com o seu `Content-Type` |
+
+O app usa esta rota quando um `.md` arrastado para uma nota cita uma imagem da web (`![...](https://...)`): a página do app não consegue ler imagens de outros sites, então o servidor busca a imagem e o cartão guarda uma cópia dela. Só responde a pedidos com o cabeçalho `X-Notes-App: 1` (403 sem ele), só para endereços `http`/`https` fora deste computador e da rede local (403), só imagens (415) e até 15 MB (413). Se o site não responder ou der erro, 502.
+
 ### Backup do banco (exportar e importar)
 
 | Método | Rota | Corpo | Resposta |
